@@ -38,6 +38,13 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
 - **Usage rings.** Your provider limits as rings next to the sidebar's footer icons, like in OpenBot: weekly outside, session inside. Hover one for the details and reset times.
 - **New bots on the spot.** Create an OpenBot agent from the sidebar.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/usage-rings-dark.png">
+    <img src="docs/usage-rings-light.png" alt="Usage rings for Claude, Codex and Cursor beside the sidebar footer icons, with Claude's session and weekly limits open (sample data)" width="500">
+  </picture>
+</p>
+
 ## Install
 
 You need [T3 Code Desktop](https://t3.codes), [OpenBot](https://github.com/openbot-hub/openbot), macOS or Linux (with systemd), git, Node 26.14 or newer, pnpm 12 and bun 1.4.2 or newer.
