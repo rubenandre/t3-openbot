@@ -1,0 +1,46 @@
+import type {
+  OpenBotAgentSummary,
+  OpenBotChannelSummary,
+  OpenBotFolderSummary,
+} from "./openbot-api.types";
+
+export type SidebarItem =
+  | { readonly kind: "agent"; readonly agent: OpenBotAgentSummary }
+  | { readonly kind: "channel"; readonly channel: OpenBotChannelSummary };
+
+export function itemKey(item: SidebarItem): string {
+  return item.kind === "agent" ? `agent:${item.agent.id}` : `channel:${item.channel.id}`;
+}
+
+export function itemName(item: SidebarItem): string {
+  return item.kind === "agent" ? item.agent.name : item.channel.name;
+}
+
+export function itemTime(item: SidebarItem): string {
+  return (item.kind === "agent" ? item.agent.updatedAt : item.channel.updatedAt) ?? "";
+}
+
+export function itemUnread(item: SidebarItem): number {
+  return item.kind === "agent" ? item.agent.unreadCount : item.channel.unreadCount;
+}
+
+export function itemFolderId(item: SidebarItem): string | null {
+  return item.kind === "agent" ? item.agent.folderId : item.channel.folderId;
+}
+
+export function itemPinned(item: SidebarItem): boolean {
+  return item.kind === "agent" ? item.agent.pinned : item.channel.pinned;
+}
+
+/** Folders with something to show, and everything else. As in the list, pinned items leave their folder. */
+export function groupTiles(
+  tiles: readonly SidebarItem[],
+  folders: readonly OpenBotFolderSummary[],
+) {
+  const groups = folders.flatMap((folder) => {
+    const items = tiles.filter((item) => !itemPinned(item) && itemFolderId(item) === folder.id);
+    return items.length > 0 ? [{ folder, items }] : [];
+  });
+  const filed = new Set(groups.flatMap((group) => group.items));
+  return { groups, loose: tiles.filter((item) => !filed.has(item)) };
+}

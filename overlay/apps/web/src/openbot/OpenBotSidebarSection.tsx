@@ -20,16 +20,22 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../components/ui/menu";
-import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { SidebarGroup } from "../components/ui/sidebar";
 import { OpenBotAvatar } from "./OpenBotAvatar";
 import { useOpenBotBridge, useOpenBotSnapshot } from "./OpenBotProvider";
-import type {
-  OpenBotAgentSummary,
-  OpenBotChannelSummary,
-  OpenBotConnectionStatus,
-} from "./openbot-api.types";
+import type { OpenBotConnectionStatus } from "./openbot-api.types";
 import { observeResize } from "~/lib/observeResize";
+import { OpenBotTile, OpenBotTileFolder } from "./OpenBotTiles";
+import {
+  groupTiles,
+  itemFolderId,
+  itemKey,
+  itemName,
+  itemPinned,
+  itemTime,
+  itemUnread,
+  type SidebarItem,
+} from "./sidebarItems";
 import { TILE_GAP, tileRowSizes } from "./tileRows";
 
 const COLLAPSED_KEY = "t3-openbot:sidebar-collapsed";
@@ -39,7 +45,7 @@ const LAYOUT_KEY = "t3-openbot:sidebar-layout";
 const TILE_NAMES_KEY = "t3-openbot:tile-names";
 
 const HiddenItems = Schema.Array(Schema.String);
-const Layout = Schema.Literals(["list", "tiles"]);
+const Layout = Schema.Literals(["list", "tiles", "folder-strip", "folder-grid"]);
 const NOTHING_HIDDEN: readonly string[] = [];
 
 function readCollapsed(): boolean {
@@ -84,34 +90,6 @@ function stripPreviewMarkdown(value: string): string {
     .replace(/\*\*|__|~~/g, "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-type SidebarItem =
-  | { readonly kind: "agent"; readonly agent: OpenBotAgentSummary }
-  | { readonly kind: "channel"; readonly channel: OpenBotChannelSummary };
-
-function itemKey(item: SidebarItem): string {
-  return item.kind === "agent" ? `agent:${item.agent.id}` : `channel:${item.channel.id}`;
-}
-
-function itemName(item: SidebarItem): string {
-  return item.kind === "agent" ? item.agent.name : item.channel.name;
-}
-
-function itemTime(item: SidebarItem): string {
-  return (item.kind === "agent" ? item.agent.updatedAt : item.channel.updatedAt) ?? "";
-}
-
-function itemUnread(item: SidebarItem): number {
-  return item.kind === "agent" ? item.agent.unreadCount : item.channel.unreadCount;
-}
-
-function itemFolderId(item: SidebarItem): string | null {
-  return item.kind === "agent" ? item.agent.folderId : item.channel.folderId;
-}
-
-function itemPinned(item: SidebarItem): boolean {
-  return item.kind === "agent" ? item.agent.pinned : item.channel.pinned;
 }
 
 interface OpenBotSidebarRowProps {
@@ -200,72 +178,6 @@ function ChannelIcon() {
   );
 }
 
-/** One agent or channel as an icon, like a pinned tab in Arc. */
-function OpenBotTile({
-  item,
-  active,
-  showName,
-  perRow,
-  onOpen,
-}: {
-  readonly item: SidebarItem;
-  readonly active: boolean;
-  readonly showName: boolean;
-  readonly perRow: number;
-  readonly onOpen: () => void;
-}) {
-  const gt = useGT();
-  const name = itemName(item);
-  const unread = itemUnread(item);
-  const count = Math.min(unread, 99);
-  return (
-    <SharedTooltipTrigger
-      render={
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-current={active ? "page" : undefined}
-          aria-label={unread > 0 ? gt`${{ name }}, unread: ${{ count }}` : name}
-          className="group/tile flex min-w-0 grow cursor-pointer flex-col gap-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          // A hair under the exact share, so rounding never wraps a tile early.
-          style={{ flexBasis: `calc((100% - ${(perRow - 1) * TILE_GAP}px) / ${perRow} - 0.5px)` }}
-        />
-      }
-      label={name}
-    >
-      <span
-        className={cn(
-          "relative flex h-12 w-full items-center justify-center rounded-xl transition-colors",
-          active
-            ? "bg-sidebar-row-active ring-1 ring-inset ring-sidebar-border"
-            : "bg-sidebar-foreground/5 group-hover/tile:bg-sidebar-row-hover",
-        )}
-      >
-        {item.kind === "agent" ? (
-          <OpenBotAvatar agent={item.agent} size={28} />
-        ) : (
-          <Hash className="size-4 text-sidebar-muted-foreground" />
-        )}
-        {unread > 0 ? (
-          <span className="absolute top-1 right-1 rounded-full bg-primary px-1.5 text-3xs font-semibold text-primary-foreground tabular-nums">
-            {count}
-          </span>
-        ) : null}
-      </span>
-      {showName ? (
-        <span
-          className={cn(
-            "w-full truncate text-center text-2xs",
-            active ? "text-sidebar-foreground" : "text-sidebar-muted-foreground",
-          )}
-        >
-          {name}
-        </span>
-      ) : null}
-    </SharedTooltipTrigger>
-  );
-}
-
 interface OpenBotSidebarSectionProps {
   readonly hidden?: boolean;
 }
@@ -337,7 +249,13 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
     setTilesWidth(element.clientWidth);
     return observeResize(element, () => setTilesWidth(element.clientWidth));
   };
-  const rowSizes = tileRowSizes(tiles.length, tilesWidth);
+  const folderLayout =
+    layout === "folder-strip" ? "strip" : layout === "folder-grid" ? "grid" : null;
+  const { groups: tileFolders, loose: looseTiles } = groupTiles(
+    tiles,
+    folderLayout ? snapshot.folders : [],
+  );
+  const rowSizes = tileRowSizes(looseTiles.length, tilesWidth);
   const allItems = (
     filter === "unread" ? combinedItems.filter((item) => itemUnread(item) > 0) : combinedItems
   ).sort((left, right) => itemTime(right).localeCompare(itemTime(left)));
@@ -379,6 +297,11 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
     bridge?.openChannel(channelId);
     goOpenBot({ kind: "channel", id: channelId });
   };
+
+  const isActive = (item: SidebarItem) =>
+    item.kind === "agent" ? item.agent.id === activeAgentId : item.channel.id === activeChannelId;
+  const openItem = (item: SidebarItem) =>
+    item.kind === "agent" ? openAgent(item.agent.id) : openChannel(item.channel.id);
 
   const renderItem = (item: SidebarItem) => {
     if (item.kind === "agent") {
@@ -470,7 +393,7 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
             <MenuPopup align="end" className="w-56">
               <MenuRadioGroup
                 value={layout}
-                onValueChange={(value) => setLayout(value === "tiles" ? "tiles" : "list")}
+                onValueChange={(value: typeof Layout.Type) => setLayout(value)}
               >
                 <MenuRadioItem value="list">
                   <T>List</T>
@@ -478,8 +401,14 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
                 <MenuRadioItem value="tiles">
                   <T>Tiles</T>
                 </MenuRadioItem>
+                <MenuRadioItem value="folder-strip">
+                  <T>Tiles, folder strip</T>
+                </MenuRadioItem>
+                <MenuRadioItem value="folder-grid">
+                  <T>Tiles, folders in grid</T>
+                </MenuRadioItem>
               </MenuRadioGroup>
-              {layout === "tiles" ? (
+              {layout !== "list" ? (
                 <MenuCheckboxItem
                   checked={tileNames}
                   onCheckedChange={(checked) => setTileNames(checked)}
@@ -571,24 +500,35 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
             </button>
           ) : null}
 
-          {snapshot.status === "ready" && layout === "tiles" ? (
-            <div ref={tilesRef} className="flex flex-wrap pt-0.5" style={{ gap: TILE_GAP }}>
-              {tiles.map((item, index) => (
-                <OpenBotTile
-                  key={itemKey(item)}
-                  item={item}
-                  showName={tileNames}
-                  perRow={rowSizes[index] ?? 1}
-                  active={
-                    item.kind === "agent"
-                      ? item.agent.id === activeAgentId
-                      : item.channel.id === activeChannelId
-                  }
-                  onOpen={() =>
-                    item.kind === "agent" ? openAgent(item.agent.id) : openChannel(item.channel.id)
-                  }
-                />
-              ))}
+          {snapshot.status === "ready" && layout !== "list" ? (
+            <div ref={tilesRef} className="flex flex-col pt-0.5" style={{ gap: TILE_GAP }}>
+              {folderLayout && tileFolders.length > 0 ? (
+                <div className="flex flex-wrap" style={{ gap: TILE_GAP }}>
+                  {tileFolders.map(({ folder, items }) => (
+                    <OpenBotTileFolder
+                      key={folder.id}
+                      folder={folder}
+                      items={items}
+                      layout={folderLayout}
+                      width={tilesWidth}
+                      isActive={isActive}
+                      onOpen={openItem}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <div className="flex flex-wrap empty:hidden" style={{ gap: TILE_GAP }}>
+                {looseTiles.map((item, index) => (
+                  <OpenBotTile
+                    key={itemKey(item)}
+                    item={item}
+                    showName={tileNames}
+                    perRow={rowSizes[index] ?? 1}
+                    active={isActive(item)}
+                    onOpen={() => openItem(item)}
+                  />
+                ))}
+              </div>
             </div>
           ) : null}
 

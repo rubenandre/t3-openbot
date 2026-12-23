@@ -19,7 +19,7 @@
 </p>
 
 > [!NOTE]
-> This is a fork of [MateuszJuszczyk/t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot), where the project comes from. It adds usage rings to the sidebar footer and builds on T3 Code `v0.1.18-nightly.20261221.6587` and OpenBot `v0.94.0`.
+> This is a fork of [MateuszJuszczyk/t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot), where the project comes from. It adds usage rings to the sidebar footer and folders to the tiles, and builds on T3 Code `v0.1.18-nightly.20261221.6587` and OpenBot `v0.94.0`.
 
 ## Why
 
@@ -32,6 +32,7 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
 ## What you get
 
 - **Bots as tiles.** Like pinned tabs in Arc. They fill the sidebar at any width, and the names are optional.
+- **Folders in the tiles.** Your OpenBot folders as outlined groups, packed into a strip or lined up with the grid. Hover a bot in a folder to see its name. Pick the layout with the sliders button next to "OpenBot".
 - **Only the bots you want to see.** Hide the rest with the sliders button next to "OpenBot".
 - **Chats that feel native.** Bot conversations open in T3 Code's own style.
 - **Your threads, one `@` away.** Mention a T3 Code thread in a bot chat, even one from another connected machine. The bot gets a link to it. To read the thread, the bot needs T3 Code's tools and access to that machine.
@@ -42,6 +43,17 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/usage-rings-dark.png">
     <img src="docs/usage-rings-light.png" alt="Usage rings for Claude, Codex and Cursor beside the sidebar footer icons, with Claude's session and weekly limits open (sample data)" width="500">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/folder-strip-dark.png">
+    <img src="docs/folder-strip-light.png" alt="Folder strip: small folders share one row above the other bots (sample data)" width="345">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/folder-grid-dark.png">
+    <img src="docs/folder-grid-light.png" alt="Folders in grid: folders line up with full-size tiles (sample data)" width="345">
   </picture>
 </p>
 
