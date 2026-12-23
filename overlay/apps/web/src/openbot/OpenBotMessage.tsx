@@ -1,16 +1,13 @@
 import { hasThreadLinks } from "@t3tools/shared/threadLinks";
 import { useGT, useMessages } from "gt-react";
 import {
-  BrainIcon,
   ChevronRightIcon,
   DownloadIcon,
   FileIcon,
   GitBranchIcon,
   ImageIcon,
-  MessageSquareIcon,
   PinIcon,
   PinOffIcon,
-  SquareTerminalIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -28,6 +25,7 @@ import { cn } from "../lib/utils";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../timestampFormat";
 import { OpenBotAvatar } from "./OpenBotAvatar";
+import { OpenBotStepList } from "./OpenBotSteps";
 import { formatTraceDuration } from "./openbotTimeline";
 import { splitThreadLinks } from "./threadMentions";
 import type {
@@ -186,12 +184,6 @@ function Attachments({
   );
 }
 
-const STEP_ICONS = {
-  reasoning: BrainIcon,
-  tool: SquareTerminalIcon,
-  message: MessageSquareIcon,
-} as const;
-
 /** T3 Code's "Worked for" line, with the agent's steps underneath. */
 function WorkSteps({ trace }: { readonly trace: OpenBotMessageTraceSummary }) {
   const gt = useGT();
@@ -216,40 +208,9 @@ function WorkSteps({ trace }: { readonly trace: OpenBotMessageTraceSummary }) {
         </button>
       </div>
       {expanded ? (
-        <ol className="flex flex-col gap-1 pt-2 text-sm text-muted-foreground">
-          {trace.steps.map((step) => {
-            const Icon = STEP_ICONS[step.kind];
-            const detail = step.command ?? step.text;
-            return (
-              <li key={step.id} className="flex min-w-0 items-start gap-2 py-0.5">
-                <Icon
-                  aria-hidden
-                  className={cn("mt-0.5 size-4 shrink-0", step.failed && "text-error")}
-                />
-                <span className="min-w-0 flex-1">
-                  <span
-                    className={cn(
-                      "line-clamp-3 wrap-anywhere",
-                      step.command !== undefined && "font-mono text-xs leading-5",
-                    )}
-                  >
-                    {detail ??
-                      (step.kind === "reasoning"
-                        ? gt`Thinking`
-                        : step.kind === "tool"
-                          ? gt`Used a tool`
-                          : gt`Sent a message`)}
-                  </span>
-                  {step.error ? (
-                    <span className="block text-xs wrap-anywhere text-destructive">
-                      {step.error}
-                    </span>
-                  ) : null}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="pt-2">
+          <OpenBotStepList steps={trace.steps} />
+        </div>
       ) : null}
     </div>
   );

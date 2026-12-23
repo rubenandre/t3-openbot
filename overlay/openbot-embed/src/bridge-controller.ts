@@ -8,7 +8,7 @@ import type {
   ClientAgentSummary,
   ConversationMessage,
 } from "@openbot/contracts/ipc";
-import { canAdministerServer } from "@openbot/contracts/ipc";
+import { canAdministerServer, MCP_SIGN_IN_ITEM_TYPE_PREFIX } from "@openbot/contracts/ipc";
 import { runTeamEffect } from "@openbot/team-client";
 import {
   agentTaskControl,
@@ -19,6 +19,7 @@ import {
 } from "@openbot/team-client/team-api-requests";
 import type { RemoteTeamHost } from "@openbot/team-client/remote-directory";
 import type { RemoteTeamEvent } from "@openbot/team-client/remote-peer";
+import { currentText } from "@openbot/ui/text";
 import { createEffect, createRoot } from "solid-js";
 import {
   endSession,
@@ -42,6 +43,7 @@ import { createReconnectLoop } from "@openbot-ext/reconnect-loop";
 import { createWorkspace, isChatMessage, type Workspace } from "@openbot-ext/workspace";
 
 import { createFeatures, readCapabilities } from "./features";
+import { addTurnMark, isThought, liveSteps, type TurnMark } from "./live-steps";
 import type {
   OpenBotActiveChannel,
   OpenBotActiveChat,
@@ -91,6 +93,7 @@ const NO_CHANGES: Readonly<Record<OpenBotChangeTopic, number>> = {
   workflows: 0,
   dashboard: 0,
   email: 0,
+  mcp: 0,
 };
 
 /** Which open screens an event makes out of date. */
@@ -189,6 +192,7 @@ const SHOWN_SYSTEM_ITEM_PREFIXES = [
   "routine-event:",
   "model-switch:",
   "sign-in-failure:",
+  MCP_SIGN_IN_ITEM_TYPE_PREFIX,
 ] as const;
 
 const SHOWN_SYSTEM_ITEM_TYPES = new Set([
@@ -213,11 +217,14 @@ function isSystemTimelineNotice(message: {
   );
 }
 
+const withText = (text: string | undefined) => (text ? { text } : {});
+
 type AttachmentMapper = (attachment: AttachmentSummary) => OpenBotAttachment;
 
 function mapMessage(
   message: ConversationMessage,
   attachment: AttachmentMapper,
+  thoughts?: ReadonlyMap<string, string>,
 ): OpenBotChatMessage {
   return {
     id: message.id,
@@ -242,7 +249,7 @@ function mapMessage(
             steps: message.trace.steps.map((step) => ({
               id: step.id,
               kind: step.kind,
-              ...(step.text ? { text: step.text } : {}),
+              ...withText(step.text ?? thoughts?.get(step.id)),
               ...(step.command ? { command: step.command } : {}),
               ...(step.error ? { error: step.error } : {}),
               ...(step.failed ? { failed: true } : {}),
@@ -277,18 +284,26 @@ function mapActiveChat(
   workspace: Workspace | null,
   attachments: AttachmentMapper,
   routineRunErrors: Readonly<Record<string, string>>,
+  marks: ReadonlyMap<string, readonly TurnMark[]>,
 ): OpenBotActiveChat | null {
   const chat = workspace?.state.chat;
   if (!chat) return null;
-  const messages: OpenBotChatMessage[] = chat.messages
-    .filter(
+  const shown = new Set(
+    chat.messages.filter(
       (message) =>
         message.routine !== undefined ||
         message.source === "routine" ||
         isSystemTimelineNotice(message) ||
         isChatMessage(message),
-    )
-    .map((message) => mapMessage(message, attachments));
+    ),
+  );
+  // A trace names each thought but leaves its text out.
+  const thoughts = new Map(
+    chat.messages.filter(isThought).map((message) => [message.id, message.text]),
+  );
+  const messages = [...shown].map((message) => mapMessage(message, attachments, thoughts));
+  const shownIds = new Set(messages.map((message) => message.id));
+  const turnId = chat.activeTurnId;
   return {
     agentId: chat.agentId,
     taskId: chat.taskId,
@@ -307,7 +322,10 @@ function mapActiveChat(
     status: chat.status,
     messages,
     routineRunErrors,
-    activeTurnId: chat.activeTurnId,
+    activeTurnId: turnId,
+    liveSteps: turnId
+      ? liveSteps(chat.messages, marks.get(turnId) ?? [], turnId, ({ id }) => shownIds.has(id))
+      : [],
     failedTurnId: failedTurnId(chat),
     sending: chat.sending,
     error: chat.error,
@@ -393,6 +411,8 @@ export class BridgeController implements OpenBotBridge {
   private wanted: OpenBotActiveView | null = null;
   private activeTurns = new Map<string, string>();
   private failedAgents = new Set<string>();
+  /** What each running turn did besides writing, by turn. */
+  private turnMarks = new Map<string, readonly TurnMark[]>();
   private granted: readonly string[] = [];
   private capabilities: OpenBotCapabilities | null = null;
   private changes = NO_CHANGES;
@@ -441,6 +461,12 @@ export class BridgeController implements OpenBotBridge {
     },
     apiBaseUrl: () => this.apiBaseUrl,
     attachment: (file) => this.mapAttachment(file),
+    hosted: () =>
+      this.server.hosts.find((host) => host.hostId === this.server.hostId)?.hosted === true,
+    mcpChanged: () => {
+      this.changes = { ...this.changes, mcp: this.changes.mcp + 1 };
+      this.publish();
+    },
   });
 
   private readonly eventListeners = new Set<(event: RemoteTeamEvent) => void>();
@@ -533,7 +559,7 @@ export class BridgeController implements OpenBotBridge {
       agents,
       channels,
       models: this.models,
-      activeChat: mapActiveChat(ws, attachment, this.routineRunErrors),
+      activeChat: mapActiveChat(ws, attachment, this.routineRunErrors, this.turnMarks),
       activeChannel: mapActiveChannel(ws, attachment),
       pendingPrompts: mapPendingPrompts(ws),
       pendingApprovals: this.approvals,
@@ -1097,6 +1123,7 @@ export class BridgeController implements OpenBotBridge {
         event: (event) => {
           this.trackTurns(event);
           this.trackRequests(event);
+          this.trackSteps(event);
           this.trackChanges(event);
           this.workspace?.handleEvent(event);
           for (const listener of [...this.eventListeners]) listener(event);
@@ -1145,6 +1172,23 @@ export class BridgeController implements OpenBotBridge {
       }
       if (event.status === "failed") this.failedAgents.add(event.agentId);
     }
+  }
+
+  private trackSteps(event: RemoteTeamEvent): void {
+    if (event.type === "turn-completed") this.turnMarks.delete(event.turnId);
+    if (event.type === "thread-turn-completed") this.turnMarks.delete(event.turn.turnId);
+    if (event.type !== "turn-progress") return;
+    const { turnId, detail, activity = null, error = null } = event;
+    const { sourceText } = currentText();
+    const messages = this.workspace?.state.chat?.messages ?? [];
+    this.turnMarks.set(
+      turnId,
+      addTurnMark(
+        this.turnMarks.get(turnId) ?? [],
+        { detail: sourceText(detail), activity, error: error && sourceText(error) },
+        messages.filter((message) => message.turnId === turnId),
+      ),
+    );
   }
 
   private trackRequests(event: RemoteTeamEvent): void {
@@ -1254,6 +1298,7 @@ export class BridgeController implements OpenBotBridge {
     this.clearWorkspace();
     this.activeTurns.clear();
     this.failedAgents.clear();
+    this.turnMarks.clear();
     this.attachments.clear();
     this.approvals = [];
     this.takeovers = [];
@@ -1359,7 +1404,7 @@ export class BridgeController implements OpenBotBridge {
               .map((file) => next.media.url(file.id) ?? "")
               .join(","),
             chat
-              ? `${chat.draftThread}:${chat.agentId}:${chat.taskId ?? ""}:${chat.status}:${chat.revision}:${chat.sending}:${chat.activeTurnId ?? ""}:${chat.error ?? ""}:${chat.messages.length}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ""}`
+              ? `${chat.draftThread}:${chat.agentId}:${chat.taskId ?? ""}:${chat.status}:${chat.revision}:${chat.sending}:${chat.activeTurnId ?? ""}:${chat.error ?? ""}:${chat.messages.length}:${chat.messages.reduce((sum, m) => sum + (m.status === "streaming" ? m.text.length : 0), 0)}:${lastMsg?.text.length ?? 0}:${lastMsg?.status ?? ""}`
               : "",
             channel
               ? `${channel.channelId}:${channel.status}:${channel.sending}:${channel.error ?? ""}:${channel.messages.length}:${lastChMsg?.id ?? ""}`

@@ -9,7 +9,7 @@ import {
   XCircleIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { ScrollToEndButton } from "../components/chat/TimelineOverlays";
@@ -22,10 +22,12 @@ import { cn } from "../lib/utils";
 import { formatShortTimestamp } from "../timestampFormat";
 import { OpenBotAvatar } from "./OpenBotAvatar";
 import { OpenBotComposer } from "./OpenBotComposer";
+import { OpenBotMcpSignInCard } from "./OpenBotMcpSignInCard";
 import { OpenBotAssistantMessage, OpenBotUserMessage } from "./OpenBotMessage";
 import { showOpenBotError } from "./OpenBotPanel";
 import { OpenBotQuestionCard } from "./OpenBotQuestionCard";
 import { OpenBotApprovalCard, OpenBotQueueStrip, OpenBotTakeoverCard } from "./OpenBotRequests";
+import { OpenBotLiveSteps, OpenBotThinking } from "./OpenBotSteps";
 import {
   buildOpenBotTimeline,
   type OpenBotTimelineItem,
@@ -168,9 +170,13 @@ function Conversation({
   const error = chat?.error ?? channel?.error ?? null;
   const running = Boolean(chat?.activeTurnId);
   const last = messages.at(-1);
+  const liveSteps = chat?.liveSteps ?? [];
+  const stepsBefore = (messageId: string | null) =>
+    liveSteps.filter((step) => step.beforeMessageId === messageId);
+  const latestSteps = stepsBefore(null);
   const working =
     (running || (channelInfo?.activeTasks ?? 0) > 0 || (sending && mode === "agent")) &&
-    !(last && last.author !== "user" && last.status === "streaming");
+    (latestSteps.length > 0 || !(last && last.author !== "user" && last.status === "streaming"));
   const inThisChat = (request: { readonly agentId: string; readonly threadId: string }) =>
     chat !== null &&
     request.agentId === chat.agentId &&
@@ -270,6 +276,59 @@ function Conversation({
   };
   const name = agent?.name ?? channelInfo?.name ?? "OpenBot";
 
+  const renderItem = (item: OpenBotTimelineItem): ReactNode => {
+    switch (item.kind) {
+      case "time-divider":
+        return <TimeDivider key={item.key} item={item} />;
+      case "routine-run":
+        return <RoutineRunMarkerRow key={item.key} item={item} />;
+      case "routine-lifecycle":
+        return <RoutineLifecycleRow key={item.key} item={item} />;
+      case "system-notice":
+        return (
+          <div
+            key={item.key}
+            className={cn(
+              "pb-4 text-center text-xs wrap-anywhere",
+              item.tone === "error" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {item.text || gt`Context reset`}
+          </div>
+        );
+      case "mcp-sign-in":
+        return bridge ? (
+          <OpenBotMcpSignInCard
+            bridge={bridge}
+            serverId={item.serverId}
+            notice={item.text}
+            version={`${changes.mcp}:${chat?.activeTurnId ?? ""}`}
+            allowed={capabilities?.mcpSignIn ?? false}
+            onContinue={chat ? (text) => bridge.sendMessage(text, []) : null}
+          />
+        ) : null;
+      case "message":
+        return item.message.author === "user" ? (
+          <OpenBotUserMessage
+            key={item.key}
+            message={item.message}
+            bridge={bridge}
+            actions={messageActions}
+          />
+        ) : (
+          <OpenBotAssistantMessage
+            key={item.key}
+            message={item.message}
+            actions={messageActions}
+            bridge={bridge}
+            authorAgent={
+              snapshot.agents.find((entry) => entry.id === item.message.authorAgentId) ?? null
+            }
+          />
+        );
+    }
+  };
+
   return (
     // Themes style chats by these markers, so they are the same as in T3 Code's own.
     <div
@@ -307,57 +366,19 @@ function Conversation({
             ) : null}
 
             {timeline.map((item) => {
-              switch (item.kind) {
-                case "time-divider":
-                  return <TimeDivider key={item.key} item={item} />;
-                case "routine-run":
-                  return <RoutineRunMarkerRow key={item.key} item={item} />;
-                case "routine-lifecycle":
-                  return <RoutineLifecycleRow key={item.key} item={item} />;
-                case "system-notice":
-                  return (
-                    <div
-                      key={item.key}
-                      className={cn(
-                        "pb-4 text-center text-xs wrap-anywhere",
-                        item.tone === "error" ? "text-destructive" : "text-muted-foreground",
-                      )}
-                    >
-                      {item.text || gt`Context reset`}
-                    </div>
-                  );
-                case "message":
-                  return item.message.author === "user" ? (
-                    <OpenBotUserMessage
-                      key={item.key}
-                      message={item.message}
-                      bridge={bridge}
-                      actions={messageActions}
-                    />
-                  ) : (
-                    <OpenBotAssistantMessage
-                      key={item.key}
-                      message={item.message}
-                      actions={messageActions}
-                      bridge={bridge}
-                      authorAgent={
-                        snapshot.agents.find((entry) => entry.id === item.message.authorAgentId) ??
-                        null
-                      }
-                    />
-                  );
-              }
+              const before = stepsBefore(item.key);
+              return (
+                <Fragment key={item.key}>
+                  {before.length > 0 ? <OpenBotLiveSteps steps={before} active={false} /> : null}
+                  {renderItem(item)}
+                </Fragment>
+              );
             })}
 
-            {working && !waiting ? (
-              <div
-                role="status"
-                className="flex items-center gap-2 px-1 pb-4 text-sm text-muted-foreground"
-              >
-                <Spinner size="sm" />
-                <T>Working…</T>
-              </div>
+            {latestSteps.length > 0 ? (
+              <OpenBotLiveSteps steps={latestSteps} active={working && !waiting} />
             ) : null}
+            {working && !waiting && latestSteps.length === 0 ? <OpenBotThinking /> : null}
 
             {chat?.failedTurnId && capabilities?.retry && !working ? (
               <div className="px-1 pb-4">

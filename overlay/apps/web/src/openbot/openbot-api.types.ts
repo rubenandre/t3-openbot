@@ -115,6 +115,26 @@ export interface OpenBotChatMessage {
   readonly status: "streaming" | "completed" | "failed" | "interrupted";
 }
 
+/** A thought or a tool of the turn in progress; the finished answer has them in its `trace`. */
+export interface OpenBotLiveStep {
+  readonly id: string;
+  readonly kind: "reasoning" | "tool";
+  readonly text: string;
+  /** Text is still being added. */
+  readonly running: boolean;
+  /** What a tool does, such as "running" or "searching". */
+  readonly activity?: string;
+  readonly error?: string;
+  /** The message this step came before, or null at the end of the chat. */
+  readonly beforeMessageId: string | null;
+}
+
+export interface OpenBotMcpSignIn {
+  readonly name: string;
+  readonly address: string;
+  readonly signedIn: boolean;
+}
+
 export interface OpenBotActiveChat {
   readonly agentId: string;
   readonly taskId: string | null;
@@ -127,6 +147,7 @@ export interface OpenBotActiveChat {
   readonly messages: readonly OpenBotChatMessage[];
   readonly routineRunErrors: Readonly<Record<string, string>>;
   readonly activeTurnId: string | null;
+  readonly liveSteps: readonly OpenBotLiveStep[];
   /** The last answer when it failed, so it can be tried again. */
   readonly failedTurnId: string | null;
   readonly sending: boolean;
@@ -206,6 +227,8 @@ export interface OpenBotCapabilities {
   /** Adding from the marketplace is for people who manage the server. */
   readonly installAgents: boolean;
   readonly installSkills: boolean;
+  /** Signing the server in to an MCP server, from here. */
+  readonly mcpSignIn: boolean;
 }
 
 /** Counts up whenever the server reports a change, so an open screen knows to read again. */
@@ -219,7 +242,8 @@ export type OpenBotChangeTopic =
   | "pins"
   | "workflows"
   | "dashboard"
-  | "email";
+  | "email"
+  | "mcp";
 
 export interface OpenBotOwner {
   readonly kind: "agent" | "channel";
@@ -605,6 +629,13 @@ export interface OpenBotFeatures {
   /** Asks in a new thread, or in the one with `taskId`, without opening it. Returns its id. */
   sendBotTask(agentId: string, text: string, taskId: string | null): Promise<string>;
   readBotTask(agentId: string, taskId: string): Promise<OpenBotTaskState>;
+
+  /** Null when the server is gone. */
+  readMcpSignIn(serverId: string): Promise<OpenBotMcpSignIn | null>;
+  /** Returns the page to approve on, or null when no page was needed. */
+  startMcpSignIn(serverId: string): Promise<string | null>;
+  /** `address` is where the browser ended up after the approval. */
+  finishMcpSignIn(serverId: string, address: string): Promise<void>;
 
   listRoutines(owner: OpenBotOwner): Promise<OpenBotRoutine[]>;
   /** Creates a routine, or changes the one with `routineId`. */

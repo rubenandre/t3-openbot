@@ -23,6 +23,7 @@ import {
   ROUTINE_CALENDAR_ROUTES,
 } from "@openbot/contracts/team-protocol/routine-calendar-v1";
 import { ROUTINES_ONCE_CAPABILITY } from "@openbot/contracts/team-protocol/routines-once-v1";
+import { SIGN_IN_RELAY_CAPABILITY } from "@openbot/contracts/team-protocol/sign-in-relay-v1";
 import { SKILLS_ADMIN_CAPABILITY } from "@openbot/contracts/team-protocol/skills-admin-v1";
 import { STORAGE_CHANNEL_CAPABILITY } from "@openbot/contracts/team-protocol/storage-channel-v1";
 import {
@@ -73,6 +74,7 @@ import type { Workspace } from "@openbot-ext/workspace";
 import { createDashboardFeatures } from "./dashboard-features";
 import { createEmailFeatures } from "./email-features";
 import { createMarketFeatures } from "./market-features";
+import { createMcpFeatures } from "./mcp-features";
 import { createTaskFeatures } from "./task-features";
 import type {
   OpenBotAttachment,
@@ -119,6 +121,7 @@ export function readCapabilities(
     emailBcc: has(EMAIL_BCC_CAPABILITY),
     installAgents: manages && has(AGENT_INSTALL_CAPABILITY),
     installSkills: manages && has(SKILLS_ADMIN_CAPABILITY),
+    mcpSignIn: manages && has(SIGN_IN_RELAY_CAPABILITY),
   };
 }
 
@@ -156,6 +159,8 @@ export function createFeatures(options: {
   readonly connected: () => { readonly workspace: Workspace; readonly granted: readonly string[] };
   readonly apiBaseUrl: () => string;
   readonly attachment: (file: StoredFileRow) => OpenBotAttachment;
+  readonly hosted: () => boolean;
+  readonly mcpChanged: () => void;
 }): OpenBotFeatures {
   const request: TeamApiRequest = (...args) => options.connected().workspace.request(...args);
   const has = (capability: string) => options.connected().granted.includes(capability);
@@ -180,6 +185,13 @@ export function createFeatures(options: {
     ...createDashboardFeatures(request),
     ...createEmailFeatures(request, has),
     ...createTaskFeatures(request, has, run),
+    ...createMcpFeatures({
+      request,
+      has,
+      run,
+      hosted: options.hosted,
+      changed: options.mcpChanged,
+    }),
     ...createMarketFeatures({
       apiBaseUrl: options.apiBaseUrl,
       request,

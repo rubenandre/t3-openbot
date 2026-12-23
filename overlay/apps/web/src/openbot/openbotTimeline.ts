@@ -48,6 +48,13 @@ export type OpenBotTimelineItem =
       readonly timestamp: string;
     }
   | {
+      readonly kind: "mcp-sign-in";
+      readonly key: string;
+      readonly serverId: string;
+      readonly text: string;
+      readonly timestamp: string;
+    }
+  | {
       readonly kind: "message";
       readonly key: string;
       readonly message: OpenBotChatMessage;
@@ -55,6 +62,7 @@ export type OpenBotTimelineItem =
 
 const ROUTINE_EVENT_PREFIX = "routine-event:";
 const ROUTINE_RUN_EVENT_PREFIX = "routine-run-event:";
+const MCP_SIGN_IN_PREFIX = "mcp-sign-in:";
 const TIME_GAP_MS = 30 * 60_000;
 
 function isRoutineRunStatus(value: string | undefined): value is RoutineRunStatus {
@@ -120,9 +128,10 @@ function extractFallbackRoutineLabel(text: string): string {
 }
 
 interface RawEntry {
-  readonly kind: "routine-run" | "routine-lifecycle" | "system-notice" | "message";
+  readonly kind: "routine-run" | "routine-lifecycle" | "system-notice" | "mcp-sign-in" | "message";
   readonly timestamp: string;
   readonly key: string;
+  readonly serverId?: string;
   readonly runId?: string;
   readonly routineId?: string;
   readonly routineName?: string;
@@ -139,6 +148,14 @@ export function buildOpenBotTimeline(
   routineRunErrors: Readonly<Record<string, string>>,
 ): OpenBotTimelineItem[] {
   const raw: RawEntry[] = [];
+  // A server that asks again after every failed try gets one card, at its latest request.
+  const latestSignIn = new Map(
+    messages
+      .filter(
+        ({ author, itemType }) => author === "system" && itemType?.startsWith(MCP_SIGN_IN_PREFIX),
+      )
+      .map((message) => [message.itemType, message.id]),
+  );
 
   for (const message of messages) {
     if (message.author === "system") {
@@ -163,6 +180,17 @@ export function buildOpenBotTimeline(
           timestamp: message.createdAt,
           action: lifecycle.action,
           routineName: message.text.trim() || "Routine",
+        });
+        continue;
+      }
+      if (message.itemType?.startsWith(MCP_SIGN_IN_PREFIX)) {
+        if (latestSignIn.get(message.itemType) !== message.id) continue;
+        raw.push({
+          kind: "mcp-sign-in",
+          key: message.id,
+          timestamp: message.createdAt,
+          serverId: message.itemType.slice(MCP_SIGN_IN_PREFIX.length),
+          text: message.text.trim(),
         });
         continue;
       }
@@ -256,6 +284,17 @@ export function buildOpenBotTimeline(
         key: entry.key,
         action: entry.action,
         routineName: entry.routineName ?? "",
+        timestamp: entry.timestamp,
+      });
+      return;
+    }
+
+    if (entry.kind === "mcp-sign-in" && entry.serverId) {
+      merged.push({
+        kind: "mcp-sign-in",
+        key: entry.key,
+        serverId: entry.serverId,
+        text: entry.text ?? "",
         timestamp: entry.timestamp,
       });
       return;

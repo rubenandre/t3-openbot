@@ -74,6 +74,7 @@ const LOADING_SNAPSHOT: OpenBotSnapshot = {
     workflows: 0,
     dashboard: 0,
     email: 0,
+    mcp: 0,
   },
   totalUnread: 0,
   activeView: { kind: "sign-in" },
