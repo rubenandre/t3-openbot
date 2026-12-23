@@ -152,7 +152,7 @@ export function OpenBotMarket({
                   <button
                     type="button"
                     onClick={() => setOpened(item)}
-                    className="flex h-full w-full cursor-pointer items-start gap-3 rounded-xl border border-border/80 p-3 text-start outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex h-full w-full cursor-pointer items-start gap-3 rounded-xl border border-border/80 bg-background/85 p-3 text-start outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <Picture item={item} size={36} />
                     <span className="min-w-0 flex-1">
@@ -333,7 +333,7 @@ function Contents({ detail }: { readonly detail: OpenBotMarketDetail }) {
       {detail.instructions ? (
         <div className="flex flex-col gap-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">{gt`Instructions`}</h3>
-          <div className="max-h-72 overflow-y-auto rounded-xl border border-border/80 px-3 py-2">
+          <div className="max-h-72 overflow-y-auto rounded-xl border border-border/80 bg-background/85 px-3 py-2">
             <ChatMarkdown text={detail.instructions} cwd={undefined} headingLevelOffset={3} />
           </div>
         </div>

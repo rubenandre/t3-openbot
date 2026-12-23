@@ -1,18 +1,6 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import {
-  BotIcon,
-  CalendarClockIcon,
-  LayoutDashboardIcon,
-  MailIcon,
-  SettingsIcon,
-  StoreIcon,
-  ChevronDownIcon,
-  Hash,
-  Plus,
-  RefreshCw,
-  SlidersHorizontal,
-} from "lucide-react";
+import { BotIcon, ChevronDownIcon, Hash, Plus, RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { T, useGT, useMessages } from "gt-react";
@@ -21,23 +9,13 @@ import { cn } from "../lib/utils";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { Button } from "../components/ui/button";
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "../components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { SidebarGroup } from "../components/ui/sidebar";
 import { OpenBotAvatar } from "./OpenBotAvatar";
 import { useOpenBotBridge, useOpenBotSnapshot } from "./OpenBotProvider";
 import type { OpenBotConnectionStatus } from "./openbot-api.types";
 import { observeResize } from "~/lib/observeResize";
+import { OpenBotSidebarMenu, SidebarLayout } from "./OpenBotSidebarMenu";
 import { OpenBotTile, OpenBotTileFolder } from "./OpenBotTiles";
 import {
   groupTiles,
@@ -51,7 +29,6 @@ import {
   type SidebarItem,
 } from "./sidebarItems";
 import { TILE_GAP, tileRowSizes } from "./tileRows";
-import { useBotsInThreads } from "./useBotsInThreads";
 
 const COLLAPSED_KEY = "t3-openbot:sidebar-collapsed";
 const COLLAPSED_FOLDERS_KEY = "t3-openbot:collapsed-folders";
@@ -60,7 +37,6 @@ const LAYOUT_KEY = "t3-openbot:sidebar-layout";
 const TILE_NAMES_KEY = "t3-openbot:tile-names";
 
 const HiddenItems = Schema.Array(Schema.String);
-const Layout = Schema.Literals(["list", "tiles", "folder-strip", "folder-grid"]);
 const NOTHING_HIDDEN: readonly string[] = [];
 
 function readCollapsed(): boolean {
@@ -189,7 +165,6 @@ interface OpenBotSidebarSectionProps {
 }
 
 export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
-  const botsInThreads = useBotsInThreads();
   const gt = useGT();
   const snapshot = useOpenBotSnapshot();
   const bridge = useOpenBotBridge();
@@ -203,7 +178,7 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
     NOTHING_HIDDEN,
     HiddenItems,
   );
-  const [layout, setLayout] = useLocalStorage(LAYOUT_KEY, "list", Layout);
+  const [layout, setLayout] = useLocalStorage(LAYOUT_KEY, "list", SidebarLayout);
   const [tileNames, setTileNames] = useLocalStorage(TILE_NAMES_KEY, false, Schema.Boolean);
   const search = useRouterState({
     select: (state) => state.location.search as Record<string, unknown>,
@@ -384,111 +359,18 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
           />
         </button>
         {snapshot.status === "ready" && everyItem.length > 0 ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt`Sidebar view`}
-                />
-              }
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup align="end" className="w-56">
-              {snapshot.capabilities?.dashboard ? (
-                <MenuItem onClick={() => goOpenBot({ view: "dashboard" })}>
-                  <LayoutDashboardIcon />
-                  <T>Dashboard</T>
-                </MenuItem>
-              ) : null}
-              {snapshot.capabilities?.email ? (
-                <MenuItem onClick={() => goOpenBot({ view: "email" })}>
-                  <MailIcon />
-                  <T>Email</T>
-                </MenuItem>
-              ) : null}
-              {snapshot.capabilities?.calendar || snapshot.capabilities?.workflows ? (
-                <MenuItem onClick={() => goOpenBot({})}>
-                  <CalendarClockIcon />
-                  <T>Up next and workflows</T>
-                </MenuItem>
-              ) : null}
-              {snapshot.capabilities?.installAgents || snapshot.capabilities?.installSkills ? (
-                <MenuItem onClick={() => goOpenBot({ view: "marketplace" })}>
-                  <StoreIcon />
-                  <T>Marketplace</T>
-                </MenuItem>
-              ) : null}
-              <MenuItem onClick={() => goOpenBot({ view: "settings" })}>
-                <SettingsIcon />
-                <T>OpenBot settings</T>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuRadioGroup
-                value={layout}
-                onValueChange={(value: typeof Layout.Type) => setLayout(value)}
-              >
-                <MenuRadioItem value="list">
-                  <T>List</T>
-                </MenuRadioItem>
-                <MenuRadioItem value="tiles">
-                  <T>Tiles</T>
-                </MenuRadioItem>
-                <MenuRadioItem value="folder-strip">
-                  <T>Tiles, folder strip</T>
-                </MenuRadioItem>
-                <MenuRadioItem value="folder-grid">
-                  <T>Tiles, folders in grid</T>
-                </MenuRadioItem>
-              </MenuRadioGroup>
-              {layout !== "list" ? (
-                <MenuCheckboxItem
-                  checked={tileNames}
-                  onCheckedChange={(checked) => setTileNames(checked)}
-                >
-                  <T>Names under tiles</T>
-                </MenuCheckboxItem>
-              ) : null}
-              {botsInThreads.available ? (
-                <>
-                  <MenuSeparator />
-                  <MenuCheckboxItem
-                    checked={botsInThreads.enabled}
-                    onCheckedChange={botsInThreads.setEnabled}
-                  >
-                    <T>@ bots in threads</T>
-                  </MenuCheckboxItem>
-                </>
-              ) : null}
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>
-                  <T>Show in sidebar</T>
-                </MenuGroupLabel>
-                {everyItem.map((item) => {
-                  const key = itemKey(item);
-                  return (
-                    <MenuCheckboxItem
-                      key={key}
-                      checked={!hiddenItems.includes(key)}
-                      onCheckedChange={(checked) =>
-                        setHiddenItems((current) =>
-                          checked
-                            ? current.filter((entry) => entry !== key)
-                            : [...current.filter((entry) => entry !== key), key],
-                        )
-                      }
-                    >
-                      <span className="block truncate">{itemName(item)}</span>
-                    </MenuCheckboxItem>
-                  );
-                })}
-              </MenuGroup>
-            </MenuPopup>
-          </Menu>
+          <OpenBotSidebarMenu
+            capabilities={snapshot.capabilities}
+            items={everyItem}
+            folders={snapshot.folders}
+            hiddenItems={hiddenItems}
+            onHiddenItemsChange={setHiddenItems}
+            layout={layout}
+            onLayoutChange={setLayout}
+            tileNames={tileNames}
+            onTileNamesChange={setTileNames}
+            onNavigate={goOpenBot}
+          />
         ) : null}
         {snapshot.status === "ready" ? (
           <Menu>

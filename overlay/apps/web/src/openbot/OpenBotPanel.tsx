@@ -6,6 +6,7 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
+import { workspaceAreaProps } from "../lib/workspaceFocus";
 import type { OpenBotData } from "./useOpenBotData";
 
 export function showOpenBotError(title: string, error: unknown): void {
@@ -16,10 +17,13 @@ export function showOpenBotError(title: string, error: unknown): void {
   });
 }
 
-/** A scrolling page as wide as the chat, so switching tabs does not move the content. */
+/** A scrolling page, as wide as the chat and with its themed background, so switching tabs does not move the content. */
 export function OpenBotPage({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="chat-composer-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both py-5">
+    <div
+      {...workspaceAreaProps("conversation", 1)}
+      className="chat-composer-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both bg-background py-5"
+    >
       <div className="mx-auto flex min-h-full w-full min-w-0 max-w-(--chat-content-max-width) flex-col gap-4">
         {children}
       </div>
@@ -30,7 +34,10 @@ export function OpenBotPage({ children }: { readonly children: ReactNode }) {
 /** The same page for screens with columns. */
 export function OpenBotWidePage({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-5 scrollbar-gutter-both">
+    <div
+      {...workspaceAreaProps("conversation", 1)}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-background px-5 py-5 scrollbar-gutter-both"
+    >
       <div className="mx-auto flex min-h-full w-full max-w-5xl min-w-0 flex-col gap-4">
         {children}
       </div>
@@ -97,7 +104,7 @@ export function OpenBotSection({
 
 export function OpenBotRows({ children }: { readonly children: ReactNode }) {
   return (
-    <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80">
+    <ul className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/80 bg-background/85">
       {children}
     </ul>
   );

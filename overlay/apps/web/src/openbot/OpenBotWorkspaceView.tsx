@@ -253,7 +253,11 @@ export function OpenBotWorkspaceView({ search }: OpenBotWorkspaceViewProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <WorkspacePageHeader electron={isElectron} className="relative bg-background">
+      <WorkspacePageHeader
+        electron={isElectron}
+        data-chat-header
+        className="relative bg-background"
+      >
         <WorkspaceBreadcrumb ariaLabel={gt`OpenBot location`} className="flex-1 overflow-hidden">
           <WorkspaceBreadcrumbItem current={title === null} className="shrink-0">
             {title === null ? (

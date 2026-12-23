@@ -224,7 +224,7 @@ function Card({
   return (
     <li
       className={cn(
-        "group/card relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-border/80 p-3",
+        "group/card relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-border/80 bg-background/85 p-3",
         COLUMN_CLASS[card.cols],
       )}
       style={{ gridRow: `span ${card.rows}` }}
@@ -602,7 +602,7 @@ function PageParts({
                 chart.kind === "chart" ? (
                   <figure
                     key={chart.id}
-                    className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/80 p-3"
+                    className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/80 bg-background/85 p-3"
                   >
                     {chart.title ? (
                       <figcaption className="text-xs font-medium text-muted-foreground">
@@ -632,7 +632,7 @@ function PageParts({
         return (
           <div
             key={part.id}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border/80 px-4 py-2.5"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border/80 bg-background/85 px-4 py-2.5"
           >
             <div className="min-w-60 flex-1">
               <ChatMarkdown text={part.text} cwd={undefined} headingLevelOffset={2} />
@@ -680,7 +680,7 @@ function Stats({
       {tiles.map((tile) => (
         <div
           key={`${tile.label}:${tile.value}`}
-          className="flex min-w-0 flex-col rounded-xl border border-border/80 p-3"
+          className="flex min-w-0 flex-col rounded-xl border border-border/80 bg-background/85 p-3"
         >
           <dt className="order-2 truncate text-xs text-muted-foreground">{tile.label}</dt>
           <dd className="truncate text-xl font-semibold text-foreground tabular-nums">

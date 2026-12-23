@@ -53,3 +53,21 @@ export function stripPreviewMarkdown(value: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/** Everything by folder and name, for a list to pick from; what has no folder comes last. */
+export function menuGroups(
+  items: readonly SidebarItem[],
+  folders: readonly OpenBotFolderSummary[],
+): readonly { readonly folder: OpenBotFolderSummary | null; readonly items: SidebarItem[] }[] {
+  const sorted = items.toSorted((left, right) => itemName(left).localeCompare(itemName(right)));
+  const known = new Set(folders.map((folder) => folder.id));
+  return [...folders, null]
+    .map((folder) => ({
+      folder,
+      items: sorted.filter((item) => {
+        const id = itemFolderId(item);
+        return folder ? id === folder.id : id === null || !known.has(id);
+      }),
+    }))
+    .filter((group) => group.items.length > 0);
+}

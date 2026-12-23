@@ -17,6 +17,7 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { useClientSettings } from "../hooks/useSettings";
 import { observeResize } from "../lib/observeResize";
+import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { cn } from "../lib/utils";
 import { formatShortTimestamp } from "../timestampFormat";
 import { OpenBotAvatar } from "./OpenBotAvatar";
@@ -270,12 +271,16 @@ function Conversation({
   const name = agent?.name ?? channelInfo?.name ?? "OpenBot";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+    // Themes style chats by these markers, so they are the same as in T3 Code's own.
+    <div
+      {...workspaceAreaProps("conversation", 1, gt`Conversation`)}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+    >
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="chat-composer-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both pt-5"
+          className="messages-timeline-scroll chat-composer-lane min-h-0 flex-1 overflow-y-auto overscroll-y-contain scrollbar-gutter-both pt-5"
         >
           <div
             ref={contentRef}

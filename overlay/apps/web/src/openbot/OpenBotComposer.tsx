@@ -370,7 +370,7 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
                 onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
                 onKeyDown={onKeyDown}
                 onPaste={onPaste}
-                className="field-sizing-content block max-h-50 min-h-17.5 w-full resize-none bg-transparent text-base leading-relaxed text-foreground outline-none placeholder:text-placeholder sm:text-sm"
+                className="composer-tiptap field-sizing-content block max-h-50 min-h-17.5 w-full resize-none bg-transparent text-base leading-relaxed text-foreground outline-none placeholder:text-placeholder sm:text-sm"
               />
             </div>
             <div

@@ -325,6 +325,7 @@ export function OpenBotUserMessage({
   const hasText = message.text.trim().length > 0;
   return (
     <div
+      data-timeline-row-kind="message"
       data-message-role="user"
       data-openbot-message={message.id}
       className="group flex flex-col items-end gap-1 rounded-xl px-1 pb-4"
@@ -335,6 +336,7 @@ export function OpenBotUserMessage({
       {hasText ? (
         <div
           dir="auto"
+          data-user-message-bubble=""
           className="relative min-w-0 max-w-[80%] rounded-2xl bg-message p-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-message-foreground"
         >
           {environmentId && hasThreadLinks(message.text)
@@ -378,6 +380,7 @@ export function OpenBotAssistantMessage({
   const streaming = message.status === "streaming";
   return (
     <div
+      data-timeline-row-kind="message"
       data-message-role="assistant"
       data-openbot-message={message.id}
       className="group/assistant relative min-w-0 rounded-xl px-1 pb-4"
