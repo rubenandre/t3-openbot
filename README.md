@@ -68,7 +68,7 @@ This project puts the bots in the T3 Code sidebar, right above the threads. The 
 ### Tabs for every bot
 
 - **Routines.** Give a bot a job for every hour, day or week.
-- **Memory.** See what it remembers, and fix or delete it.
+- **Memory.** Search what it remembers, newest first, and fix or delete it.
 - **Skills.** Switch them on and off.
 - **Files.** Everything it made or received.
 - **Browser.** Watch the page it's working on.

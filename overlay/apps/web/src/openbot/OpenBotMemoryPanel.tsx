@@ -1,5 +1,5 @@
 import { T, useGT, useMessages } from "gt-react";
-import { PencilIcon, Trash2Icon } from "lucide-react";
+import { ChevronRightIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../confirmDialog";
@@ -7,11 +7,15 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Spinner } from "../components/ui/spinner";
 import { Textarea } from "../components/ui/textarea";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { useClientSettings } from "../hooks/useSettings";
-import { formatDayAwareTimestamp } from "../timestampFormat";
+import { cn } from "../lib/utils";
+import { formatDayAwareTimestamp, formatShortTimestamp } from "../timestampFormat";
+import { filterMemories, groupMemories, type MemoryAge, type MemorySource } from "./memoryGroups";
 import {
   OpenBotLoaded,
   OpenBotPage,
+  OpenBotPills,
   OpenBotRows,
   OpenBotSection,
   showOpenBotError,
@@ -36,6 +40,10 @@ export function OpenBotMemoryPanel({
   const gt = useGT();
   const [draft, setDraft] = useState("");
   const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [source, setSource] = useState<MemorySource>("all");
+  // Re-renders when the day changes, so "Today" stays true.
+  useNowMinute();
   const memories = useOpenBotData(
     `${snapshot.activeHostId}:${owner.kind}:${owner.id}`,
     snapshot.changes.memories,
@@ -54,9 +62,38 @@ export function OpenBotMemoryPanel({
     }
     setAdding(false);
   };
+  const all = memories.data ?? [];
+  const learned = all.filter((memory) => memory.automatic).length;
+  const mixed = learned > 0 && learned < all.length;
+  // The pills are hidden when one of the two kinds runs out.
+  const shown = filterMemories(all, mixed ? source : "all", search);
+  const searching = search.trim() !== "";
+  const ages: Record<MemoryAge, string> = {
+    today: gt`Today`,
+    yesterday: gt`Yesterday`,
+    week: gt`Past 7 days`,
+    month: gt`Past 30 days`,
+    older: gt`Older`,
+  };
   return (
     <OpenBotPage>
-      <OpenBotSection title={gt`Memory`}>
+      <OpenBotSection
+        title={gt`Memory`}
+        action={
+          all.length > 0 ? (
+            <div className="-me-1 w-48">
+              <Input
+                type="search"
+                size="sm"
+                value={search}
+                placeholder={gt`Search`}
+                aria-label={gt`Search memories`}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+          ) : null
+        }
+      >
         <form
           className="flex items-center gap-2"
           onSubmit={(event) => {
@@ -75,19 +112,46 @@ export function OpenBotMemoryPanel({
             <T>Add</T>
           </Button>
         </form>
-        <OpenBotLoaded source={memories} empty={gt`Nothing remembered yet.`}>
+        {mixed ? (
+          <OpenBotPills
+            label={gt`Filter memories`}
+            items={[
+              { id: "all", label: gt`All` },
+              { id: "learned", label: gt`Learned on its own` },
+              { id: "added", label: gt`Added by you` },
+            ]}
+            current={source}
+            onSelect={setSource}
+          />
+        ) : null}
+        <OpenBotLoaded
+          source={{ ...memories, data: memories.data && shown }}
+          empty={all.length > 0 ? gt`Nothing found.` : gt`Nothing remembered yet.`}
+        >
           {(items) => (
-            <OpenBotRows>
-              {items.map((memory) => (
-                <MemoryRow
-                  key={memory.id}
-                  bridge={bridge}
-                  owner={owner}
-                  memory={memory}
-                  onChanged={memories.reload}
-                />
+            <div className="flex flex-col gap-4 pt-1">
+              {groupMemories(items, new Date()).map(({ age, items: group }) => (
+                <section key={age} className="flex flex-col gap-1.5">
+                  <h3 className="flex items-baseline gap-2 px-1 text-xs font-medium text-muted-foreground">
+                    {ages[age]}
+                    <span className="font-normal tabular-nums">{group.length}</span>
+                  </h3>
+                  <OpenBotRows>
+                    {group.map((memory) => (
+                      <MemoryRow
+                        key={memory.id}
+                        bridge={bridge}
+                        owner={owner}
+                        memory={memory}
+                        age={age}
+                        searching={searching}
+                        onChanged={memories.reload}
+                      />
+                    ))}
+                  </OpenBotRows>
+                </section>
               ))}
-            </OpenBotRows>
+            </div>
           )}
         </OpenBotLoaded>
       </OpenBotSection>
@@ -99,11 +163,16 @@ function MemoryRow({
   bridge,
   owner,
   memory,
+  age,
+  searching,
   onChanged,
 }: {
   readonly bridge: OpenBotBridge;
   readonly owner: OpenBotOwner;
   readonly memory: OpenBotMemory;
+  readonly age: MemoryAge;
+  /** Shows the whole text, so the match is never cut off. */
+  readonly searching: boolean;
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
@@ -111,7 +180,12 @@ function MemoryRow({
   const format = useClientSettings((settings) => settings.timestampFormat);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const time = formatDayAwareTimestamp(memory.updatedAt, format, undefined, undefined, m);
+  const [open, setOpen] = useState(false);
+  // The heading already says "Yesterday".
+  const time =
+    age === "yesterday"
+      ? formatShortTimestamp(memory.updatedAt, format)
+      : formatDayAwareTimestamp(memory.updatedAt, format, undefined, undefined, m);
 
   const save = async () => {
     const text = draft?.trim();
@@ -164,35 +238,51 @@ function MemoryRow({
     );
   }
   return (
-    <li className="group/row flex items-start gap-3 py-2.5 ps-4 pe-2">
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm whitespace-pre-wrap wrap-anywhere text-foreground">
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full cursor-pointer items-start gap-2 px-3 py-2 text-start text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <ChevronRightIcon
+          className={cn(
+            "mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
+        />
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-foreground",
+            open || searching ? "whitespace-pre-wrap wrap-anywhere" : "truncate",
+          )}
+        >
           {memory.text}
         </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
-          {memory.automatic ? gt`Learned on its own · ${{ time }}` : time}
+        <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">
+          {time}
         </span>
-      </span>
-      <span className="flex shrink-0 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost-muted"
-          aria-label={gt`Edit memory`}
-          onClick={() => setDraft(memory.text)}
-        >
-          <PencilIcon />
-        </Button>
-        <Button
-          type="button"
-          size="icon-xs"
-          variant="ghost-destructive"
-          aria-label={gt`Delete memory`}
-          onClick={() => void remove()}
-        >
-          <Trash2Icon />
-        </Button>
-      </span>
+      </button>
+      {open ? (
+        <div className="flex items-center gap-1 pe-2 pb-2 ps-9">
+          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+            {memory.automatic ? gt`Learned on its own` : gt`Added by you`}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => setDraft(memory.text)}
+          >
+            <PencilIcon />
+            <T>Edit</T>
+          </Button>
+          <Button type="button" size="xs" variant="ghost-destructive" onClick={() => void remove()}>
+            <Trash2Icon />
+            <T>Delete</T>
+          </Button>
+        </div>
+      ) : null}
     </li>
   );
 }
