@@ -14,8 +14,8 @@ Local custom frontend fork of [T3 Code](https://github.com/pingdotgg/t3code) tha
 
 ## Version anchors
 
-- **T3 Code base tag:** `v0.1.18-nightly.20261221.6574` (matches installed `/Applications/T3 Code (Nightly).app`)
-- **OpenBot source tag:** `v0.91.1` (matches installed `/Applications/OpenBot.app`)
+- **T3 Code base tag:** `v0.1.18-nightly.20261221.6587` (matches installed `/Applications/T3 Code (Nightly).app`)
+- **OpenBot source tag:** `v0.94.0` (matches installed `/Applications/OpenBot.app`)
 - **Local T3 Code project:** `T3 OpenBot` (`~/Projects/t3-openbot`)
 
 ## Daily use (T3 Code Desktop)

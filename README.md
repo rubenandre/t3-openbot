@@ -18,6 +18,9 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
+> [!NOTE]
+> This is a fork of [MateuszJuszczyk/t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot), where the project comes from. It adds usage rings to the sidebar footer and builds on T3 Code `v0.1.18-nightly.20261221.6587` and OpenBot `v0.94.0`.
+
 ## Why
 
 [**T3 Code**](https://github.com/pingdotgg/t3code) is where you run coding agents. [**OpenBot**](https://github.com/openbot-hub/openbot) is where your team of AI agents lives.
@@ -32,16 +35,17 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
 - **Only the bots you want to see.** Hide the rest with the sliders button next to "OpenBot".
 - **Chats that feel native.** Bot conversations open in T3 Code's own style.
 - **Your threads, one `@` away.** Mention a T3 Code thread in a bot chat, even one from another connected machine. The bot gets a link to it. To read the thread, the bot needs T3 Code's tools and access to that machine.
+- **Usage rings.** Your provider limits as rings next to the sidebar's footer icons, like in OpenBot: weekly outside, session inside. Hover one for the details and reset times.
 - **New bots on the spot.** Create an OpenBot agent from the sidebar.
 
 ## Install
 
-You need [T3 Code Desktop](https://t3.codes), [OpenBot](https://github.com/openbot-hub/openbot), macOS or Linux (with systemd), and git, Node, pnpm and bun.
+You need [T3 Code Desktop](https://t3.codes), [OpenBot](https://github.com/openbot-hub/openbot), macOS or Linux (with systemd), git, Node 26.14 or newer, pnpm 12 and bun 1.4.2 or newer.
 
 **1. Get it and build it**
 
 ```sh
-git clone https://github.com/MateuszJuszczyk/t3-openbot.git
+git clone https://github.com/rubenandre/t3-openbot.git
 cd t3-openbot
 node setup.mjs
 ```
@@ -94,7 +98,7 @@ This repo holds only the custom code. `setup.mjs` downloads T3 Code and OpenBot 
 
 ## Credits
 
-Built on [T3 Code](https://github.com/pingdotgg/t3code) (MIT) and [OpenBot](https://github.com/openbot-hub/openbot) (PolyForm Noncommercial). This is a community project, not an official part of either.
+Forked from [t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot) by [@jooszczyk](https://x.com/jooszczyk). Built on [T3 Code](https://github.com/pingdotgg/t3code) (MIT) and [OpenBot](https://github.com/openbot-hub/openbot) (PolyForm Noncommercial). This is a community project, not an official part of either.
 
 <p align="center">
   Made by <a href="https://x.com/jooszczyk">@jooszczyk</a>. I post every step of the build on X.

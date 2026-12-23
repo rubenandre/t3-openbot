@@ -7,7 +7,7 @@ import * as NodeURL from "node:url";
 const repoRoot = NodePath.join(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const openbotRoot = NodePath.join(repoRoot, ".openbot-src");
 const vendorDir = NodePath.join(repoRoot, "apps/web/src/openbot/vendor");
-const PINNED_TAG = "v0.91.1";
+const PINNED_TAG = "v0.94.0";
 
 function run(command, args, options = {}) {
   const result = NodeChildProcess.spawnSync(command, args, {
@@ -35,7 +35,8 @@ function ensureOpenBotSource() {
 function ensureDeps() {
   const lockMarker = NodePath.join(openbotRoot, "node_modules/.install-complete");
   if (NodeFS.existsSync(lockMarker)) return;
-  run("bun", ["install", "--frozen-lockfile"], { cwd: openbotRoot });
+  // Its install scripts only fetch Electron and set up git hooks, which the embed does not need.
+  run("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], { cwd: openbotRoot });
   NodeFS.writeFileSync(lockMarker, `${new Date().toISOString()}\n`);
 }
 

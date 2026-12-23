@@ -1,5 +1,5 @@
 diff --git a/.gitignore b/.gitignore
-index 1637f475fb..58dbc14d71 100644
+index 1637f475..58dbc14d 100644
 --- a/.gitignore
 +++ b/.gitignore
 @@ -51,3 +51,13 @@ node_modules/
@@ -17,7 +17,7 @@ index 1637f475fb..58dbc14d71 100644
 +!apps/web/src/openbot/vendor/openbot-embed-host.css
 +
 diff --git a/apps/web/src/AppRoot.tsx b/apps/web/src/AppRoot.tsx
-index 2c3f671ec0..7fc685278d 100644
+index 2c3f671e..7fc68527 100644
 --- a/apps/web/src/AppRoot.tsx
 +++ b/apps/web/src/AppRoot.tsx
 @@ -19,6 +19,7 @@ import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
@@ -40,7 +40,7 @@ index 2c3f671ec0..7fc685278d 100644
          <QuitHoldOverlay />
        </AppAtomRegistryProvider>
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 17d771e777..494e169f45 100644
+index 17d771e7..494e169f 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
 @@ -257,6 +257,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
@@ -59,8 +59,37 @@ index 17d771e777..494e169f45 100644
          <SidebarGroup className="flex-1" role="presentation">
            {showRecentSearches ? (
              <>
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index a98b2330..9112ba68 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -46,6 +46,7 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
+ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+ import { observeResize } from "~/lib/observeResize";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { OpenBotUsageRings } from "../../openbot/OpenBotUsageRings";
+ 
+ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+   isElectron,
+@@ -282,7 +283,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+ 
+   return (
+     // Keep room for undo and updates at the minimum sidebar width.
+-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
++    <SidebarMenu className="flex-row items-center @max-[18.5rem]:has-[[data-usage-rings]]:flex-wrap @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+       {isOnUtilityPage ? (
+         <SidebarMenuItem className="min-w-0 flex-1">
+           <SidebarMenuButton onClick={handleBackClick}>
+@@ -330,6 +331,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+               onClick={handleUsageClick}
+             />
+           ) : null}
++          <OpenBotUsageRings />
+         </>
+       )}
+       <SidebarThreadUndoNotice />
 diff --git a/apps/web/src/vite-env.d.ts b/apps/web/src/vite-env.d.ts
-index 869702f2ea..b91531cb49 100644
+index 869702f2..b91531cb 100644
 --- a/apps/web/src/vite-env.d.ts
 +++ b/apps/web/src/vite-env.d.ts
 @@ -1,7 +1,6 @@
@@ -72,7 +101,7 @@ index 869702f2ea..b91531cb49 100644
    readonly VITE_HTTP_URL: string;
    readonly VITE_WS_URL: string;
 diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
-index 04c47e1b22..088c1526d3 100644
+index 04c47e1b..088c1526 100644
 --- a/apps/web/vite.config.ts
 +++ b/apps/web/vite.config.ts
 @@ -17,6 +17,7 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
@@ -92,7 +121,7 @@ index 04c47e1b22..088c1526d3 100644
        builtDev
          ? undefined
 diff --git a/vite.config.ts b/vite.config.ts
-index 72815aa083..32ce4ee604 100644
+index 72815aa0..32ce4ee6 100644
 --- a/vite.config.ts
 +++ b/vite.config.ts
 @@ -275,6 +275,8 @@ const EFFECT_RULES = {
