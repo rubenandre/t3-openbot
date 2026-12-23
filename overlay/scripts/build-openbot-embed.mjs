@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
+import { writeHostCalls } from "../openbot-embed/host-calls.mjs";
+
 const repoRoot = NodePath.join(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 const openbotRoot = NodePath.join(repoRoot, ".openbot-src");
 const vendorDir = NodePath.join(repoRoot, "apps/web/src/openbot/vendor");
@@ -47,8 +49,16 @@ const embedCopy = NodePath.join(openbotRoot, "apps/browser-extension/src/t3-open
 NodeFS.rmSync(embedCopy, { recursive: true, force: true });
 NodeFS.cpSync(NodePath.join(repoRoot, "openbot-embed/src"), embedCopy, { recursive: true });
 
+writeHostCalls(openbotRoot, NodePath.join(embedCopy, "host-calls.generated.ts"));
+
 NodeFS.mkdirSync(vendorDir, { recursive: true });
-for (const name of ["openbot-embed.mjs", "openbot-embed.css"]) {
+const outputs = [
+  "openbot-embed.mjs",
+  "openbot-embed.css",
+  "openbot-settings.mjs",
+  "openbot-settings.css",
+];
+for (const name of outputs) {
   const file = NodePath.join(vendorDir, name);
   if (NodeFS.existsSync(file)) NodeFS.rmSync(file);
 }
@@ -57,6 +67,12 @@ run(
   "bunx",
   ["vite", "build", "--config", NodePath.join(repoRoot, "openbot-embed/vite.embed.config.mjs")],
   { cwd: openbotRoot },
+);
+
+run(
+  "bunx",
+  ["vite", "build", "--config", NodePath.join(repoRoot, "openbot-embed/vite.embed.config.mjs")],
+  { cwd: openbotRoot, env: { ...process.env, OPENBOT_EMBED_PART: "settings" } },
 );
 
 const embedPath = NodePath.join(vendorDir, "openbot-embed.mjs");

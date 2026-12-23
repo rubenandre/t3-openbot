@@ -4,7 +4,12 @@ import * as NodePath from "node:path";
 import type { Plugin } from "vite-plus";
 
 const VENDOR_DIR = "src/openbot/vendor";
-const COPY_NAMES = ["openbot-embed.mjs", "openbot-embed.css"] as const;
+const COPY_NAMES = [
+  "openbot-embed.mjs",
+  "openbot-embed.css",
+  "openbot-settings.mjs",
+  "openbot-settings.css",
+] as const;
 const ROLLDOWN_PREFIX = "// \\0rolldown/runtime.js\n";
 
 function stripRolldownRuntimePreamble(source: string): string {

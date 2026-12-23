@@ -1,13 +1,22 @@
 import { avatarHeadColor } from "@openbot/brand/bloub-avatar";
 import type {
+  AgentApproval,
   AttachmentSummary,
+  BrowserTakeoverRequest,
   CentralAuthState,
   ChannelSummary,
   ClientAgentSummary,
   ConversationMessage,
 } from "@openbot/contracts/ipc";
+import { canAdministerServer } from "@openbot/contracts/ipc";
 import { runTeamEffect } from "@openbot/team-client";
-import { agentTaskControl, interruptAgentTurn } from "@openbot/team-client/team-api-requests";
+import {
+  agentTaskControl,
+  interruptAgentTurn,
+  readPendingApproval,
+  respondToApproval,
+  respondToBrowserTakeover,
+} from "@openbot/team-client/team-api-requests";
 import type { RemoteTeamHost } from "@openbot/team-client/remote-directory";
 import type { RemoteTeamEvent } from "@openbot/team-client/remote-peer";
 import { createEffect, createRoot } from "solid-js";
@@ -32,6 +41,7 @@ import { hostProblem } from "@openbot-ext/host-connection-error";
 import { createReconnectLoop } from "@openbot-ext/reconnect-loop";
 import { createWorkspace, isChatMessage, type Workspace } from "@openbot-ext/workspace";
 
+import { createFeatures, readCapabilities } from "./features";
 import type {
   OpenBotActiveChannel,
   OpenBotActiveChat,
@@ -39,6 +49,8 @@ import type {
   OpenBotAttachment,
   OpenBotAgentSummary,
   OpenBotBridge,
+  OpenBotCapabilities,
+  OpenBotChangeTopic,
   OpenBotChannelSummary,
   OpenBotChatMessage,
   OpenBotConnectionStatus,
@@ -46,7 +58,9 @@ import type {
   OpenBotHostSummary,
   OpenBotLoginState,
   OpenBotModelOption,
+  OpenBotPendingApproval,
   OpenBotPendingPrompt,
+  OpenBotPendingTakeover,
   OpenBotSnapshot,
 } from "./types";
 
@@ -65,6 +79,39 @@ interface ServerViewState {
   message: string | null;
   offline: boolean;
 }
+
+const NO_CHANGES: Readonly<Record<OpenBotChangeTopic, number>> = {
+  routines: 0,
+  memories: 0,
+  skills: 0,
+  files: 0,
+  browser: 0,
+  queue: 0,
+  pins: 0,
+  workflows: 0,
+  dashboard: 0,
+  email: 0,
+};
+
+/** Which open screens an event makes out of date. */
+const CHANGED_BY: Readonly<Record<string, readonly OpenBotChangeTopic[]>> = {
+  "routines-changed": ["routines"],
+  "channel-routines-changed": ["routines"],
+  "memories-changed": ["memories"],
+  "channel-memories-changed": ["memories"],
+  "skills-changed": ["skills"],
+  "browser-changed": ["browser"],
+  "queue-changed": ["queue"],
+  "queue-invalidated": ["queue"],
+  "message-pins-changed": ["pins"],
+  "workflows-changed": ["workflows"],
+  "dashboard-changed": ["dashboard"],
+  "dashboard-pages-changed": ["dashboard"],
+  "email-changed": ["email"],
+  "turn-started": ["queue"],
+  "turn-completed": ["queue", "files"],
+  "runtime-snapshot": ["queue"],
+};
 
 function mapHosts(hosts: RemoteTeamHost[]): OpenBotHostSummary[] {
   return hosts.map((host) => ({
@@ -210,6 +257,22 @@ function mapMessage(
   };
 }
 
+type OpenChat = NonNullable<Workspace["state"]["chat"]>;
+
+/** Only the main chat can repeat an answer, and only its newest one. */
+function failedTurnId(chat: OpenChat): string | null {
+  if (chat.taskId !== null || chat.draftThread || chat.activeTurnId || chat.sending) return null;
+  const last = chat.messages.findLast((message) => message.turnId !== undefined);
+  const later = last ? chat.messages.indexOf(last) + 1 : 0;
+  if (chat.messages.slice(later).some((message) => message.author === "user")) return null;
+  return last?.status === "failed" ? (last.turnId ?? null) : null;
+}
+
+function mapApproval(approval: AgentApproval): OpenBotPendingApproval {
+  const { requestId, agentId, threadId, kind, command, cwd, reason } = approval;
+  return { requestId, agentId, threadId, kind, command, cwd, reason };
+}
+
 function mapActiveChat(
   workspace: Workspace | null,
   attachments: AttachmentMapper,
@@ -239,12 +302,13 @@ function mapActiveChat(
             working: task.state === "running",
           }))
       : null,
-    takesImages: workspace.chatTakesImages(chat),
+    takesFiles: workspace.chatTakesImages(chat),
     threadId: chat.threadId,
     status: chat.status,
     messages,
     routineRunErrors,
     activeTurnId: chat.activeTurnId,
+    failedTurnId: failedTurnId(chat),
     sending: chat.sending,
     error: chat.error,
   };
@@ -329,6 +393,11 @@ export class BridgeController implements OpenBotBridge {
   private wanted: OpenBotActiveView | null = null;
   private activeTurns = new Map<string, string>();
   private failedAgents = new Set<string>();
+  private granted: readonly string[] = [];
+  private capabilities: OpenBotCapabilities | null = null;
+  private changes = NO_CHANGES;
+  private approvals: readonly OpenBotPendingApproval[] = [];
+  private takeovers: readonly OpenBotPendingTakeover[] = [];
   private attachments = new Map<string, AttachmentSummary>();
   private proxyTimer: ReturnType<typeof setTimeout> | null = null;
   private connection: HostConnection | null = null;
@@ -365,9 +434,62 @@ export class BridgeController implements OpenBotBridge {
     },
   });
 
+  readonly features = createFeatures({
+    connected: () => {
+      if (!this.workspace) throw new Error("OpenBot is not connected.");
+      return { workspace: this.workspace, granted: this.granted };
+    },
+    apiBaseUrl: () => this.apiBaseUrl,
+    attachment: (file) => this.mapAttachment(file),
+  });
+
+  private readonly eventListeners = new Set<(event: RemoteTeamEvent) => void>();
+
   constructor(apiBaseUrl?: string) {
     this.apiBaseUrl = apiBaseUrl ?? DEFAULT_API;
     this.snapshot = this.buildSnapshot();
+  }
+
+  /** The connected server as OpenBot's settings pages use it, until closed. */
+  settingsConnection() {
+    const { connection, workspace, session } = this;
+    const host = this.server.hosts.find((entry) => entry.hostId === this.server.hostId);
+    if (!connection || !workspace || !session || !host)
+      throw new Error("OpenBot is not connected.");
+    const stops = new Set<() => void>();
+    return {
+      host,
+      session,
+      granted: [...this.granted],
+      agents: () => workspace.state.agents.map((agent) => ({ ...agent })),
+      request: (method: string, path: string, body?: unknown, upload?: unknown) =>
+        // Data from the settings frame has that frame's types; this window's checks need its own.
+        workspace.request(
+          method,
+          path,
+          (value) => value,
+          structuredClone(body) as never,
+          structuredClone(upload) as never,
+        ),
+      download: (attachmentId: string) => connection.download(attachmentId),
+      onHostEvent: (listener: (event: RemoteTeamEvent) => void) => {
+        this.eventListeners.add(listener);
+        const stop = () => void this.eventListeners.delete(listener);
+        stops.add(stop);
+        return stop;
+      },
+      close: () => {
+        for (const stop of stops) stop();
+      },
+    };
+  }
+
+  /** Reads the server's name and picture again after they changed. */
+  async refreshHosts(): Promise<void> {
+    const hosts = await this.connection?.listHosts();
+    if (!hosts?.length) return;
+    this.server = { ...this.server, hosts };
+    this.publish();
   }
 
   getSnapshot(): OpenBotSnapshot {
@@ -396,19 +518,7 @@ export class BridgeController implements OpenBotBridge {
     const totalUnread =
       agents.reduce((sum, a) => sum + a.unreadCount, 0) +
       channels.reduce((sum, c) => sum + c.unreadCount, 0);
-    const attachment = (file: AttachmentSummary): OpenBotAttachment => {
-      this.attachments.set(file.id, file);
-      return {
-        id: file.id,
-        name: file.name,
-        size: file.size,
-        mimeType: file.mimeType,
-        kind: file.kind,
-        url: ws?.media.url(file.id) ?? null,
-        ...(file.width ? { width: file.width } : {}),
-        ...(file.height ? { height: file.height } : {}),
-      };
-    };
+    const attachment = (file: AttachmentSummary) => this.mapAttachment(file);
     const activeHost = this.server.hosts.find((h) => h.hostId === this.server.hostId);
     return {
       status: connectionStatus,
@@ -426,8 +536,26 @@ export class BridgeController implements OpenBotBridge {
       activeChat: mapActiveChat(ws, attachment, this.routineRunErrors),
       activeChannel: mapActiveChannel(ws, attachment),
       pendingPrompts: mapPendingPrompts(ws),
+      pendingApprovals: this.approvals,
+      pendingTakeovers: this.takeovers,
+      capabilities: ws ? this.capabilities : null,
+      changes: this.changes,
       totalUnread,
       activeView: this.activeView,
+    };
+  }
+
+  private mapAttachment(file: AttachmentSummary): OpenBotAttachment {
+    this.attachments.set(file.id, file);
+    return {
+      id: file.id,
+      name: file.name,
+      size: file.size,
+      mimeType: file.mimeType,
+      kind: file.kind,
+      url: this.workspace?.media.url(file.id) ?? null,
+      ...(file.width ? { width: file.width } : {}),
+      ...(file.height ? { height: file.height } : {}),
     };
   }
 
@@ -531,6 +659,10 @@ export class BridgeController implements OpenBotBridge {
     this.show({ kind: "new-agent" });
   }
 
+  openNewChannel(): void {
+    this.show({ kind: "new-channel" });
+  }
+
   openSettings(): void {
     this.show({ kind: "settings" });
   }
@@ -588,7 +720,11 @@ export class BridgeController implements OpenBotBridge {
       }
     } else if (view.kind === "agent-settings") {
       this.screen = view;
-    } else if (view.kind === "new-agent" || view.kind === "settings") {
+    } else if (
+      view.kind === "new-agent" ||
+      view.kind === "new-channel" ||
+      view.kind === "settings"
+    ) {
       this.screen = { kind: view.kind };
     }
   }
@@ -627,14 +763,18 @@ export class BridgeController implements OpenBotBridge {
     return ids.flatMap((id) => this.attachments.get(id) ?? []);
   }
 
-  async uploadImage(file: File): Promise<string> {
+  async uploadFile(file: File): Promise<string> {
     if (!this.workspace) throw new Error("OpenBot is not connected.");
-    const attachment = await this.workspace.uploadImage(file);
+    // The server refuses a file without a type, which browsers leave empty for ones they do not know.
+    const typed = file.type
+      ? file
+      : new File([file], file.name, { type: "application/octet-stream" });
+    const attachment = await this.workspace.uploadImage(typed);
     this.attachments.set(attachment.id, { ...attachment, previewUrl: null });
     return attachment.id;
   }
 
-  discardImage(attachmentId: string): void {
+  discardFile(attachmentId: string): void {
     this.attachments.delete(attachmentId);
     this.workspace?.discardImage(attachmentId);
   }
@@ -643,6 +783,10 @@ export class BridgeController implements OpenBotBridge {
     const file = this.attachments.get(attachmentId);
     if (!file || !this.workspace) return false;
     return this.workspace.media.load(file, "generated");
+  }
+
+  attachmentUrl(attachmentId: string): string | null {
+    return this.workspace?.media.url(attachmentId) ?? null;
   }
 
   async saveAttachment(attachmentId: string): Promise<void> {
@@ -696,6 +840,36 @@ export class BridgeController implements OpenBotBridge {
     const ok = await this.workspace.answerPrompt(requestId, answers);
     this.publish();
     return ok;
+  }
+
+  async answerApproval(requestId: string | number, accept: boolean): Promise<boolean> {
+    const ws = this.workspace;
+    if (!ws) return false;
+    try {
+      await runTeamEffect(
+        respondToApproval(ws.request, { requestId, decision: accept ? "accept" : "decline" }),
+      );
+    } catch {
+      return false;
+    }
+    this.approvals = this.approvals.filter((entry) => entry.requestId !== requestId);
+    this.publish();
+    return true;
+  }
+
+  async answerTakeover(requestId: string | number, done: boolean): Promise<boolean> {
+    const ws = this.workspace;
+    if (!ws) return false;
+    try {
+      await runTeamEffect(
+        respondToBrowserTakeover(ws.request, { requestId, decision: done ? "complete" : "cancel" }),
+      );
+    } catch {
+      return false;
+    }
+    this.takeovers = this.takeovers.filter((entry) => entry.requestId !== requestId);
+    this.publish();
+    return true;
   }
 
   clearChatError(): void {
@@ -876,6 +1050,12 @@ export class BridgeController implements OpenBotBridge {
       };
       this.activeView = { kind: "sign-in" };
       this.publish();
+      // The saved sign-in is still there: try it again unless the person starts a new one.
+      if (this.proxyTimer) clearTimeout(this.proxyTimer);
+      this.proxyTimer = setTimeout(() => {
+        if (!this.disposed && !this.session && this.login.status === "error")
+          void this.checkSession();
+      }, PROXY_RETRY_MS);
     }
   }
 
@@ -916,7 +1096,10 @@ export class BridgeController implements OpenBotBridge {
       this.connection = await createHostConnection(this.session, {
         event: (event) => {
           this.trackTurns(event);
+          this.trackRequests(event);
+          this.trackChanges(event);
           this.workspace?.handleEvent(event);
+          for (const listener of [...this.eventListeners]) listener(event);
           this.publish();
         },
         sync: (message) => this.workspace?.receiveSync(message),
@@ -964,6 +1147,71 @@ export class BridgeController implements OpenBotBridge {
     }
   }
 
+  private trackRequests(event: RemoteTeamEvent): void {
+    const same = (requestId: string | number) => (entry: { requestId: string | number }) =>
+      String(entry.requestId) === String(requestId);
+    const takeover = (request: BrowserTakeoverRequest): OpenBotPendingTakeover => ({
+      requestId: request.requestId,
+      agentId: request.agentId,
+      threadId: request.threadId,
+      tabId: request.tabId,
+    });
+    if (event.type === "runtime-snapshot") {
+      const known = this.approvals;
+      this.approvals = event.snapshot.pendingApprovals.map(
+        // The snapshot shortens long commands; keep the full text that is already here.
+        (entry) => known.find(same(entry.requestId)) ?? mapApproval(entry),
+      );
+      this.takeovers = event.snapshot.pendingBrowserTakeovers.map(takeover);
+      for (const entry of event.snapshot.pendingApprovals) {
+        if (entry.truncated && !known.some(same(entry.requestId))) this.readFullApproval(entry);
+      }
+    } else if (event.type === "approval") {
+      const { approval } = event;
+      this.approvals = [
+        ...this.approvals.filter((entry) => !same(approval.requestId)(entry)),
+        mapApproval(approval),
+      ];
+    } else if (event.type === "agent-input-resolved" && event.kind === "approval") {
+      this.approvals = this.approvals.filter((entry) => !same(event.requestId)(entry));
+    } else if (event.type === "browser-takeover-requested") {
+      const { request } = event;
+      this.takeovers = [
+        ...this.takeovers.filter((entry) => !same(request.requestId)(entry)),
+        takeover(request),
+      ];
+    } else if (event.type === "browser-takeover-resolved") {
+      this.takeovers = this.takeovers.filter((entry) => !same(event.requestId)(entry));
+    }
+  }
+
+  /** Nobody should approve a command they can only see the start of. */
+  private readFullApproval(entry: AgentApproval): void {
+    const ws = this.workspace;
+    const { agentId, requestId } = entry;
+    // Hidden until the whole text is here.
+    this.approvals = this.approvals.filter((known) => known.requestId !== requestId);
+    if (!ws) return;
+    void runTeamEffect(readPendingApproval(ws.request, { agentId, requestId }))
+      .then((approval) => {
+        if (this.workspace !== ws) return;
+        this.approvals = [
+          ...this.approvals.filter((known) => known.requestId !== requestId),
+          mapApproval(approval),
+        ];
+        this.publish();
+      })
+      .catch(() => undefined);
+  }
+
+  private trackChanges(event: RemoteTeamEvent): void {
+    const topics = CHANGED_BY[event.type];
+    if (!topics) return;
+    const next = { ...this.changes };
+    for (const topic of topics) next[topic] += 1;
+    this.changes = next;
+  }
+
   private async listServers(current: HostConnection): Promise<void> {
     await forgetHostList();
     const hosts = await current.listHosts();
@@ -1007,6 +1255,8 @@ export class BridgeController implements OpenBotBridge {
     this.activeTurns.clear();
     this.failedAgents.clear();
     this.attachments.clear();
+    this.approvals = [];
+    this.takeovers = [];
     this.server = {
       ...this.server,
       hostId,
@@ -1046,6 +1296,11 @@ export class BridgeController implements OpenBotBridge {
       send: current.sendSync,
     });
     this.workspace = next;
+    this.granted = granted;
+    this.capabilities = {
+      ...readCapabilities(granted, canAdministerServer(target.role)),
+      channels: next.channelsAvailable(),
+    };
     this.models = [];
     this.routineRunErrors = {};
     this.lookedUpRoutineRuns.clear();

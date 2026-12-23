@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Loopback CORS proxy: api.openbot.run sends no CORS headers, so t3code://app cannot call it.
-// Forwards only the OpenBot auth/directory routes. WebRTC and the signal socket still go direct.
+// Forwards only the OpenBot auth/directory routes and the public marketplace catalog. WebRTC and the signal socket still go direct.
 import * as NodeHttp from "node:http";
+
+import { createRelay } from "./openbot-relay.mjs";
 
 const HOST = process.env.OPENBOT_PROXY_HOST ?? "127.0.0.1";
 const PORT = Number(process.env.OPENBOT_PROXY_PORT ?? 28425);
@@ -18,6 +20,8 @@ const ALLOWED_PREFIXES = [
   "/v1/team-invitations/",
   "/v2/remote/",
 ];
+// The public marketplace catalog: reading only.
+const READ_ONLY_PREFIXES = ["/v1/skills/", "/v1/marketplace/agents/"];
 const FORWARDED_REQUEST_HEADERS = [
   "content-type",
   "authorization",
@@ -83,6 +87,8 @@ const readBody = (req) =>
     req.on("error", reject);
   });
 
+const relay = createRelay({ readBody, sendJson });
+
 const server = NodeHttp.createServer(async (req, res) => {
   const origin = req.headers.origin;
   if (origin !== undefined && !originAllowed(origin)) {
@@ -99,7 +105,16 @@ const server = NodeHttp.createServer(async (req, res) => {
     sendJson(res, 200, { ok: true, upstream: UPSTREAM }, cors);
     return;
   }
-  if (!ALLOWED_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) {
+  try {
+    if (await relay(req, res, url.pathname, cors)) return;
+  } catch {
+    // The body was too large or the caller went away mid-request.
+    if (!res.headersSent) sendJson(res, 400, { error: { code: "bad_request" } }, cors);
+    return;
+  }
+  const startsWith = (prefix) => url.pathname.startsWith(prefix);
+  const readOnly = req.method === "GET" || req.method === "OPTIONS";
+  if (!ALLOWED_PREFIXES.some(startsWith) && !(readOnly && READ_ONLY_PREFIXES.some(startsWith))) {
     sendJson(res, 404, { error: { code: "not_found", message: "Not found" } }, cors);
     return;
   }
@@ -149,6 +164,10 @@ server.listen(PORT, HOST, () => {
   console.log(`OpenBot proxy listening on http://${HOST}:${PORT} -> ${UPSTREAM}`);
 });
 
-const shutdown = () => server.close(() => process.exit(0));
+const shutdown = () => {
+  server.close(() => process.exit(0));
+  // A linked T3 Code window keeps its stream open.
+  server.closeAllConnections();
+};
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

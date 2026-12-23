@@ -62,7 +62,7 @@ export function installChromeShim(storage: chrome.storage.StorageArea): void {
   if (typeof globalThis.chrome !== "undefined" && globalThis.chrome.runtime?.id) return;
   const runtime = {
     id: "t3-openbot-embed",
-    getManifest: () => ({ version: "0.91.1", manifest_version: 3 }),
+    getManifest: () => ({ version: "0.94.0", manifest_version: 3 }),
     sendMessage: async () => undefined,
     connect: () => noopPort(),
     onMessage: noopEvent(),

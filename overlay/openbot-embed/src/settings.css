@@ -1,0 +1,21 @@
+@import "../../../../src/renderer/src/styles.css";
+
+@source "../../../../src/renderer/src";
+@source "../../../../packages/ui/src";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.t3-settings {
+  height: 100%;
+  background: var(--t3-background, var(--openbot-bg-canvas));
+}
+
+/* T3 Code's own header names the page and leaves it. */
+.t3-settings .settings-page-close {
+  display: none;
+}

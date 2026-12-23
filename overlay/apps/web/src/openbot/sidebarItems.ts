@@ -44,3 +44,12 @@ export function groupTiles(
   const filed = new Set(groups.flatMap((group) => group.items));
   return { groups, loose: tiles.filter((item) => !filed.has(item)) };
 }
+
+export function stripPreviewMarkdown(value: string): string {
+  return value
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`+/g, "")
+    .replace(/\*\*|__|~~/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}

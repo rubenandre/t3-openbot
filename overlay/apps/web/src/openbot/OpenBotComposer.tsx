@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { PaperclipIcon, XIcon } from "lucide-react";
+import { FileIcon, MicIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -15,8 +15,8 @@ import { composerMainSurfaceClassName, ComposerSurface } from "../components/cha
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Spinner } from "../components/ui/spinner";
-import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
+import { showOpenBotError } from "./OpenBotPanel";
 import { OpenBotModelPicker } from "./OpenBotModelPicker";
 import { OpenBotThreadMenu, type ThreadMenuItem, useThreadMenuItems } from "./OpenBotThreadMenu";
 import {
@@ -25,22 +25,28 @@ import {
   mentionTrigger,
   type ThreadMentions,
 } from "./threadMentions";
+import { useOpenBotDictation } from "./useOpenBotDictation";
 import type { OpenBotAgentSummary, OpenBotBridge, OpenBotModelOption } from "./openbot-api.types";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
-const MAX_IMAGES = 10;
+const MAX_FILES = 10;
 
 /** Unsent text per conversation, so switching agents does not lose it. */
 const drafts = new Map<string, string>();
 /** The threads mentioned in each conversation, kept with its draft. */
 const draftMentions = new Map<string, ThreadMentions>();
 
-interface DraftImage {
+interface DraftFile {
   readonly key: string;
   readonly name: string;
-  readonly previewUrl: string;
+  /** Null for a file that is not a picture. */
+  readonly previewUrl: string | null;
   /** Null while the upload is running. */
   readonly attachmentId: string | null;
+}
+
+function revokePreview(draft: DraftFile): void {
+  if (draft.previewUrl) URL.revokeObjectURL(draft.previewUrl);
 }
 
 interface OpenBotComposerProps {
@@ -50,7 +56,8 @@ interface OpenBotComposerProps {
   readonly agent: OpenBotAgentSummary | null;
   readonly models: readonly OpenBotModelOption[];
   readonly placeholder: string;
-  readonly takesImages: boolean;
+  readonly takesFiles: boolean;
+  readonly dictation: boolean;
   readonly sending: boolean;
   /** The agent is answering and can be stopped. */
   readonly running: boolean;
@@ -61,7 +68,7 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
   const { bridge, conversationKey, sending, running } = props;
   const gt = useGT();
   const [text, setTextState] = useState(() => drafts.get(conversationKey) ?? "");
-  const [images, setImages] = useState<readonly DraftImage[]>([]);
+  const [files, setFiles] = useState<readonly DraftFile[]>([]);
   const [stopping, setStopping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -73,13 +80,13 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const nextCaretRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const imagesRef = useRef(images);
+  const filesRef = useRef(files);
   const mountedRef = useRef(true);
-  const nextImageKey = useRef(0);
+  const nextFileKey = useRef(0);
 
-  const updateImages = (change: (current: readonly DraftImage[]) => readonly DraftImage[]) => {
-    imagesRef.current = change(imagesRef.current);
-    setImages(imagesRef.current);
+  const updateFiles = (change: (current: readonly DraftFile[]) => readonly DraftFile[]) => {
+    filesRef.current = change(filesRef.current);
+    setFiles(filesRef.current);
   };
   const setText = (value: string) => {
     if (value) drafts.set(conversationKey, value);
@@ -92,11 +99,11 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      for (const image of imagesRef.current) {
-        URL.revokeObjectURL(image.previewUrl);
-        if (image.attachmentId) bridge?.discardImage(image.attachmentId);
+      for (const draft of filesRef.current) {
+        revokePreview(draft);
+        if (draft.attachmentId) bridge?.discardFile(draft.attachmentId);
       }
-      imagesRef.current = [];
+      filesRef.current = [];
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the ref is read at unmount on purpose, to get the latest images
   }, [bridge]);
@@ -128,73 +135,65 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
     textareaRef.current?.focus();
   };
 
-  const uploading = images.some((image) => image.attachmentId === null);
-  const hasContent = text.trim().length > 0 || images.length > 0;
+  const uploading = files.some((draft) => draft.attachmentId === null);
+  const hasContent = text.trim().length > 0 || files.length > 0;
 
-  const addImages = (files: readonly File[]) => {
-    if (!bridge || !props.takesImages) return;
-    const accepted = files.filter((file) => IMAGE_TYPES.includes(file.type));
-    if (accepted.length < files.length) {
-      toastManager.add({ type: "warning", title: gt`OpenBot chats take images only` });
-    }
-    const room = Math.max(0, MAX_IMAGES - imagesRef.current.length);
-    for (const file of accepted.slice(0, room)) {
-      const image: DraftImage = {
-        key: `image-${(nextImageKey.current += 1)}`,
+  const addFiles = (added: readonly File[]) => {
+    if (!bridge || !props.takesFiles) return;
+    const room = Math.max(0, MAX_FILES - filesRef.current.length);
+    for (const file of added.slice(0, room)) {
+      const draft: DraftFile = {
+        key: `file-${(nextFileKey.current += 1)}`,
         name: file.name,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl: IMAGE_TYPES.includes(file.type) ? URL.createObjectURL(file) : null,
         attachmentId: null,
       };
-      updateImages((current) => [...current, image]);
-      void bridge.uploadImage(file).then(
+      updateFiles((current) => [...current, draft]);
+      void bridge.uploadFile(file).then(
         (attachmentId) => {
           // Removed, or the conversation changed, while it was uploading.
-          if (!imagesRef.current.some((entry) => entry.key === image.key)) {
-            bridge.discardImage(attachmentId);
+          if (!filesRef.current.some((entry) => entry.key === draft.key)) {
+            bridge.discardFile(attachmentId);
             return;
           }
-          updateImages((current) =>
-            current.map((entry) => (entry.key === image.key ? { ...entry, attachmentId } : entry)),
+          updateFiles((current) =>
+            current.map((entry) => (entry.key === draft.key ? { ...entry, attachmentId } : entry)),
           );
         },
         (error: unknown) => {
           if (!mountedRef.current) return;
-          URL.revokeObjectURL(image.previewUrl);
-          updateImages((current) => current.filter((entry) => entry.key !== image.key));
-          toastManager.add({
-            type: "error",
-            title: gt`Could not attach ${{ name: file.name }}`,
-            ...(error instanceof Error ? { description: error.message } : {}),
-          });
+          revokePreview(draft);
+          updateFiles((current) => current.filter((entry) => entry.key !== draft.key));
+          showOpenBotError(gt`Could not attach ${{ name: file.name }}`, error);
         },
       );
     }
   };
 
-  const removeImage = (image: DraftImage) => {
-    updateImages((current) => current.filter((entry) => entry.key !== image.key));
-    URL.revokeObjectURL(image.previewUrl);
-    if (image.attachmentId) bridge?.discardImage(image.attachmentId);
+  const removeFile = (draft: DraftFile) => {
+    updateFiles((current) => current.filter((entry) => entry.key !== draft.key));
+    revokePreview(draft);
+    if (draft.attachmentId) bridge?.discardFile(draft.attachmentId);
   };
 
   const send = async () => {
     if (!bridge || sending || uploading || !hasContent) return;
     const sentText = text;
-    const sentImages = images;
+    const sentFiles = files;
     const message = linkThreadMentions(
       sentText.trim(),
       draftMentions.get(conversationKey) ?? new Map(),
     );
-    const ids = sentImages.flatMap((image) => image.attachmentId ?? []);
+    const ids = sentFiles.flatMap((draft) => draft.attachmentId ?? []);
     setText("");
-    updateImages(() => []);
+    updateFiles(() => []);
     props.onSend();
     const sent =
       props.mode === "channel"
         ? await bridge.sendChannelMessage(message, ids)
         : await bridge.sendMessage(message, ids);
     if (sent) {
-      for (const image of sentImages) URL.revokeObjectURL(image.previewUrl);
+      for (const draft of sentFiles) revokePreview(draft);
       if (!drafts.has(conversationKey)) draftMentions.delete(conversationKey);
       return;
     }
@@ -203,8 +202,19 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
       drafts.set(conversationKey, sentText);
       if (mountedRef.current) setTextState(sentText);
     }
-    if (mountedRef.current) updateImages((current) => [...sentImages, ...current]);
+    if (mountedRef.current) updateFiles((current) => [...sentFiles, ...current]);
   };
+
+  const dictation = useOpenBotDictation({
+    transcribe: (recording) =>
+      bridge ? bridge.features.transcribe(recording) : Promise.resolve(""),
+    onText: (spoken) => {
+      const typed = drafts.get(conversationKey) ?? "";
+      setText(typed && !/\s$/.test(typed) ? `${typed} ${spoken}` : typed + spoken);
+      textareaRef.current?.focus();
+    },
+    onError: (error) => showOpenBotError(gt`Dictation did not work`, error),
+  });
 
   const stop = async () => {
     if (!bridge || stopping) return;
@@ -212,11 +222,7 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
     try {
       await bridge.stopTurn();
     } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: gt`Could not stop the agent`,
-        ...(error instanceof Error ? { description: error.message } : {}),
-      });
+      showOpenBotError(gt`Could not stop the agent`, error);
     }
     setStopping(false);
   };
@@ -249,9 +255,9 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = [...event.clipboardData.files];
-    if (files.length === 0 || !props.takesImages) return;
+    if (files.length === 0 || !props.takesFiles) return;
     event.preventDefault();
-    addImages(files);
+    addFiles(files);
   };
 
   return (
@@ -277,35 +283,50 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
             data-chat-composer-main-surface="true"
             className={composerMainSurfaceClassName(cn(dragging && "bg-primary/5"))}
             onDragOver={(event) => {
-              if (!props.takesImages || !event.dataTransfer.types.includes("Files")) return;
+              if (!props.takesFiles || !event.dataTransfer.types.includes("Files")) return;
               event.preventDefault();
               setDragging(true);
             }}
             onDragLeave={() => setDragging(false)}
             onDrop={(event) => {
               setDragging(false);
-              if (!props.takesImages || event.dataTransfer.files.length === 0) return;
+              if (!props.takesFiles || event.dataTransfer.files.length === 0) return;
               event.preventDefault();
-              addImages([...event.dataTransfer.files]);
+              addFiles([...event.dataTransfer.files]);
             }}
           >
             <div className="relative px-4 pt-3.5 pb-2 sm:pt-4">
-              {images.length > 0 ? (
+              {files.length > 0 ? (
                 <div className="mb-3 flex flex-wrap gap-2">
-                  {images.map((image) => (
+                  {files.map((draft) => (
                     <div
-                      key={image.key}
-                      className="relative h-16 w-16 overflow-hidden rounded-lg border border-border/80 bg-background"
+                      key={draft.key}
+                      className={cn(
+                        "relative h-16 overflow-hidden rounded-lg border border-border/80 bg-background",
+                        draft.previewUrl ? "w-16" : "w-44",
+                      )}
                     >
-                      <img
-                        src={image.previewUrl}
-                        alt={image.name}
-                        className={cn(
-                          "size-full object-cover",
-                          !image.attachmentId && "opacity-50",
-                        )}
-                      />
-                      {image.attachmentId ? null : (
+                      {draft.previewUrl ? (
+                        <img
+                          src={draft.previewUrl}
+                          alt={draft.name}
+                          className={cn(
+                            "size-full object-cover",
+                            !draft.attachmentId && "opacity-50",
+                          )}
+                        />
+                      ) : (
+                        <span
+                          className={cn(
+                            "flex size-full items-center gap-2 ps-3 pe-8 text-sm text-foreground",
+                            !draft.attachmentId && "opacity-50",
+                          )}
+                        >
+                          <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{draft.name}</span>
+                        </span>
+                      )}
+                      {draft.attachmentId ? null : (
                         <span className="absolute inset-0 flex items-center justify-center">
                           <Spinner size="sm" />
                         </span>
@@ -315,8 +336,8 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
                         variant="overlay"
                         size="icon-xs"
                         className="absolute top-1 right-1"
-                        aria-label={gt`Remove ${{ name: image.name }}`}
-                        onClick={() => removeImage(image)}
+                        aria-label={gt`Remove ${{ name: draft.name }}`}
+                        onClick={() => removeFile(draft)}
                       >
                         <XIcon />
                       </Button>
@@ -356,16 +377,15 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
               data-chat-composer-footer="true"
               className="flex min-w-0 flex-nowrap items-center gap-2 px-2 pb-2"
             >
-              {props.takesImages ? (
+              {props.takesFiles ? (
                 <>
                   <input
                     ref={fileInputRef}
                     type="file"
                     multiple
                     hidden
-                    accept={IMAGE_TYPES.join(",")}
                     onChange={(event) => {
-                      addImages([...(event.target.files ?? [])]);
+                      addFiles([...(event.target.files ?? [])]);
                       event.target.value = "";
                     }}
                   />
@@ -377,14 +397,41 @@ export function OpenBotComposer(props: OpenBotComposerProps) {
                         size="icon-sm"
                         onPointerDown={(event) => event.preventDefault()}
                         onClick={() => fileInputRef.current?.click()}
-                        aria-label={gt`Attach images`}
+                        aria-label={gt`Attach files`}
                       />
                     }
-                    label={gt`Attach images`}
+                    label={gt`Attach files`}
                   >
                     <PaperclipIcon className="translate-y-px" />
                   </SharedTooltipTrigger>
                 </>
+              ) : null}
+              {props.dictation ? (
+                <SharedTooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={dictation.phase === "transcribing"}
+                      aria-pressed={dictation.phase === "recording"}
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={dictation.toggle}
+                      aria-label={
+                        dictation.phase === "recording" ? gt`Stop dictation` : gt`Dictate`
+                      }
+                    />
+                  }
+                  label={dictation.phase === "recording" ? gt`Stop dictation` : gt`Dictate`}
+                >
+                  {dictation.phase === "transcribing" ? (
+                    <Spinner size="sm" />
+                  ) : dictation.phase === "recording" ? (
+                    <SquareIcon className="fill-current text-destructive" />
+                  ) : (
+                    <MicIcon />
+                  )}
+                </SharedTooltipTrigger>
               ) : null}
               <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
                 {props.agent ? (

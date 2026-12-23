@@ -19,7 +19,7 @@
 </p>
 
 > [!NOTE]
-> This is a fork of [MateuszJuszczyk/t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot), where the project comes from. It adds usage rings to the sidebar footer and folders to the tiles, and builds on T3 Code `v0.1.18-nightly.20261221.6587` and OpenBot `v0.94.0`.
+> This is a fork of [MateuszJuszczyk/t3-openbot](https://github.com/MateuszJuszczyk/t3-openbot), where the project comes from. It adds usage rings to the sidebar footer and folders to the tiles, keeps bots in threads off by default, and builds on T3 Code `v0.1.18-nightly.20261221.6587` and OpenBot `v0.94.0`.
 
 ## Why
 
@@ -32,10 +32,11 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
 ## What you get
 
 - **Bots as tiles.** Like pinned tabs in Arc. They fill the sidebar at any width, and the names are optional.
-- **Folders in the tiles.** Your OpenBot folders as outlined groups, packed into a strip or lined up with the grid. Hover a bot in a folder to see its name. Pick the layout with the sliders button next to "OpenBot".
+- **Folders in the tiles.** Your OpenBot folders as outlined groups, packed into a strip or lined up with the grid. Hover a bot to see its name, role and last message. Pick the layout with the sliders button next to "OpenBot".
 - **Only the bots you want to see.** Hide the rest with the sliders button next to "OpenBot".
 - **Chats that feel native.** Bot conversations open in T3 Code's own style.
 - **Your threads, one `@` away.** Mention a T3 Code thread in a bot chat, even one from another connected machine. The bot gets a link to it. To read the thread, the bot needs T3 Code's tools and access to that machine.
+- **Your bots, one `@` away.** Mention a bot in a T3 Code thread and the thread's agent hands it the task, then brings back the answer. *Experimental, off until you turn it on.*
 - **Usage rings.** Your provider limits as rings next to the sidebar's footer icons, like in OpenBot: weekly outside, session inside. Hover one for the details and reset times.
 - **New bots on the spot.** Create an OpenBot agent from the sidebar.
 
@@ -56,6 +57,32 @@ I kept switching between the two windows. Now the bots sit in the T3 Code sideba
     <img src="docs/folder-grid-light.png" alt="Folders in grid: folders line up with full-size tiles (sample data)" width="345">
   </picture>
 </p>
+
+Each bot also has its own tabs:
+
+- **Routines.** Give a bot a job for every hour, day or week.
+- **Memory.** See what it remembers, and fix or delete it.
+- **Skills.** Switch them on and off.
+- **Files.** Everything it made or received.
+- **Browser.** Watch the page it's working on.
+
+And across all of them:
+
+- **You say yes.** When a bot wants to run a command, you get Allow and Decline right in the chat.
+- **One search for every bot.** Plus pinned messages.
+- **Up next.** Upcoming routines and running workflows in one place. You can approve, pause or stop a workflow there.
+- **Dashboards.** The pages and cards your bots build, with live charts.
+- **Email.** Read the server's mail, and reply, sort and send.
+- **Marketplace.** Add ready-made agents and skills.
+- **Server settings.** OpenBot's own pages for providers, personality, members and permissions.
+- **Threads and channels.** Branch, rename or close a thread, attach any file, or dictate a message.
+
+![One search across all bots (sample data)](docs/search.png)
+
+You see the screens your OpenBot server and role allow. Passwords and building workflows stay in OpenBot itself.
+
+> [!NOTE]
+> Bots in threads work in threads on the computer that runs the connector, while T3 Code is open. Turn them on with **@ bots in threads** under the sliders button. That adds an `openbot` MCP server to that computer's T3 Code settings, so agents in your threads can give tasks to your bots. Turning it off removes the server again. In a thread you already started, send `/clear` first.
 
 ## Install
 
@@ -84,7 +111,7 @@ That's it. Your bots are in the sidebar.
 
 ## Update or go back
 
-**Update:** pull this repo, delete the old `t3code` folder, run `node setup.mjs` again, then choose **View → Reload** in T3 Code.
+**Update:** pull this repo, delete the old `t3code` folder and run `node setup.mjs` again. Then run `node t3code/scripts/install-openbot-proxy-agent.mjs` to restart the connector, and choose **View → Reload** in T3 Code.
 
 **Go back to stock T3 Code:** switch the frontend back from the **View** menu. To remove the connector too:
 

@@ -5,8 +5,11 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   FileIcon,
+  GitBranchIcon,
   ImageIcon,
   MessageSquareIcon,
+  PinIcon,
+  PinOffIcon,
   SquareTerminalIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -15,6 +18,7 @@ import ChatMarkdown from "../components/ChatMarkdown";
 import { MarkdownThreadLink } from "../components/chat/MarkdownThreadLink";
 import { ExpandedImageDialog } from "../components/chat/ExpandedImageDialog";
 import { MessageCopyButton } from "../components/chat/MessageCopyButton";
+import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
@@ -251,17 +255,80 @@ function WorkSteps({ trace }: { readonly trace: OpenBotMessageTraceSummary }) {
   );
 }
 
+export interface OpenBotMessageActions {
+  readonly pinned: ReadonlySet<string>;
+  /** Null when the server does not support it here. */
+  readonly onPin: ((message: OpenBotChatMessage) => Promise<void>) | null;
+  readonly onBranch: ((message: OpenBotChatMessage) => Promise<void>) | null;
+}
+
+function ActionButtons({
+  message,
+  actions,
+}: {
+  readonly message: OpenBotChatMessage;
+  readonly actions: OpenBotMessageActions;
+}) {
+  const gt = useGT();
+  const { onPin, onBranch } = actions;
+  const pinned = actions.pinned.has(message.id);
+  // A message on its way does not have its final id yet.
+  if (message.id.startsWith("pending-")) return null;
+  return (
+    <>
+      {onPin ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              aria-label={pinned ? gt`Unpin message` : gt`Pin message`}
+              onClick={() => void onPin(message)}
+            />
+          }
+          label={pinned ? gt`Unpin message` : gt`Pin message`}
+        >
+          {pinned ? <PinOffIcon className="size-3" /> : <PinIcon className="size-3" />}
+        </SharedTooltipTrigger>
+      ) : null}
+      {onBranch ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              aria-label={gt`New thread from here`}
+              onClick={() => void onBranch(message)}
+            />
+          }
+          label={gt`New thread from here`}
+        >
+          <GitBranchIcon className="size-3" />
+        </SharedTooltipTrigger>
+      ) : null}
+    </>
+  );
+}
+
 export function OpenBotUserMessage({
   message,
   bridge,
+  actions,
 }: {
+  readonly actions: OpenBotMessageActions;
   readonly message: OpenBotChatMessage;
   readonly bridge: OpenBotBridge | null;
 }) {
   const environmentId = usePrimaryEnvironmentId();
   const hasText = message.text.trim().length > 0;
   return (
-    <div data-message-role="user" className="group flex flex-col items-end gap-1 px-1 pb-4">
+    <div
+      data-message-role="user"
+      data-openbot-message={message.id}
+      className="group flex flex-col items-end gap-1 rounded-xl px-1 pb-4"
+    >
       {message.attachments ? (
         <Attachments attachments={message.attachments} bridge={bridge} alignEnd />
       ) : null}
@@ -289,6 +356,7 @@ export function OpenBotUserMessage({
       <div className="flex items-center gap-2 pe-1 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
         <MessageTime value={message.createdAt} />
         {hasText ? <MessageCopyButton text={message.text} variant="ghost" /> : null}
+        <ActionButtons message={message} actions={actions} />
       </div>
     </div>
   );
@@ -298,7 +366,9 @@ export function OpenBotAssistantMessage({
   message,
   bridge,
   authorAgent,
+  actions,
 }: {
+  readonly actions: OpenBotMessageActions;
   readonly message: OpenBotChatMessage;
   readonly bridge: OpenBotBridge | null;
   readonly authorAgent: OpenBotAgentSummary | null;
@@ -307,7 +377,11 @@ export function OpenBotAssistantMessage({
   const environmentId = usePrimaryEnvironmentId();
   const streaming = message.status === "streaming";
   return (
-    <div data-message-role="assistant" className="group/assistant relative min-w-0 px-1 pb-4">
+    <div
+      data-message-role="assistant"
+      data-openbot-message={message.id}
+      className="group/assistant relative min-w-0 rounded-xl px-1 pb-4"
+    >
       {message.authorName ? (
         <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-foreground">
           {authorAgent ? (
@@ -344,6 +418,7 @@ export function OpenBotAssistantMessage({
           ) : null}
           <div className="flex items-center gap-2 opacity-0 transition-opacity duration-200 focus-within:opacity-100 group-hover/assistant:opacity-100 pointer-coarse:opacity-100">
             {message.text.trim() ? <MessageCopyButton text={message.text} variant="ghost" /> : null}
+            <ActionButtons message={message} actions={actions} />
             <MessageTime value={message.createdAt} />
           </div>
         </div>

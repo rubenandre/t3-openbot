@@ -1,6 +1,18 @@
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { ChevronDownIcon, Hash, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
+import {
+  BotIcon,
+  CalendarClockIcon,
+  LayoutDashboardIcon,
+  MailIcon,
+  SettingsIcon,
+  StoreIcon,
+  ChevronDownIcon,
+  Hash,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { T, useGT, useMessages } from "gt-react";
@@ -14,6 +26,7 @@ import {
   MenuCheckboxItem,
   MenuGroup,
   MenuGroupLabel,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -34,9 +47,11 @@ import {
   itemPinned,
   itemTime,
   itemUnread,
+  stripPreviewMarkdown,
   type SidebarItem,
 } from "./sidebarItems";
 import { TILE_GAP, tileRowSizes } from "./tileRows";
+import { useBotsInThreads } from "./useBotsInThreads";
 
 const COLLAPSED_KEY = "t3-openbot:sidebar-collapsed";
 const COLLAPSED_FOLDERS_KEY = "t3-openbot:collapsed-folders";
@@ -81,15 +96,6 @@ function statusDotClass(status: OpenBotConnectionStatus): string | null {
   if (status === "ready") return null;
   if (status === "proxy_offline" || status === "failed") return "bg-destructive";
   return "bg-warning animate-pulse";
-}
-
-function stripPreviewMarkdown(value: string): string {
-  return value
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/`+/g, "")
-    .replace(/\*\*|__|~~/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 interface OpenBotSidebarRowProps {
@@ -183,6 +189,7 @@ interface OpenBotSidebarSectionProps {
 }
 
 export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
+  const botsInThreads = useBotsInThreads();
   const gt = useGT();
   const snapshot = useOpenBotSnapshot();
   const bridge = useOpenBotBridge();
@@ -391,6 +398,35 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
               <SlidersHorizontal className="size-3.5" />
             </MenuTrigger>
             <MenuPopup align="end" className="w-56">
+              {snapshot.capabilities?.dashboard ? (
+                <MenuItem onClick={() => goOpenBot({ view: "dashboard" })}>
+                  <LayoutDashboardIcon />
+                  <T>Dashboard</T>
+                </MenuItem>
+              ) : null}
+              {snapshot.capabilities?.email ? (
+                <MenuItem onClick={() => goOpenBot({ view: "email" })}>
+                  <MailIcon />
+                  <T>Email</T>
+                </MenuItem>
+              ) : null}
+              {snapshot.capabilities?.calendar || snapshot.capabilities?.workflows ? (
+                <MenuItem onClick={() => goOpenBot({})}>
+                  <CalendarClockIcon />
+                  <T>Up next and workflows</T>
+                </MenuItem>
+              ) : null}
+              {snapshot.capabilities?.installAgents || snapshot.capabilities?.installSkills ? (
+                <MenuItem onClick={() => goOpenBot({ view: "marketplace" })}>
+                  <StoreIcon />
+                  <T>Marketplace</T>
+                </MenuItem>
+              ) : null}
+              <MenuItem onClick={() => goOpenBot({ view: "settings" })}>
+                <SettingsIcon />
+                <T>OpenBot settings</T>
+              </MenuItem>
+              <MenuSeparator />
               <MenuRadioGroup
                 value={layout}
                 onValueChange={(value: typeof Layout.Type) => setLayout(value)}
@@ -415,6 +451,17 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
                 >
                   <T>Names under tiles</T>
                 </MenuCheckboxItem>
+              ) : null}
+              {botsInThreads.available ? (
+                <>
+                  <MenuSeparator />
+                  <MenuCheckboxItem
+                    checked={botsInThreads.enabled}
+                    onCheckedChange={botsInThreads.setEnabled}
+                  >
+                    <T>@ bots in threads</T>
+                  </MenuCheckboxItem>
+                </>
               ) : null}
               <MenuSeparator />
               <MenuGroup>
@@ -444,18 +491,32 @@ export function OpenBotSidebarSection({ hidden }: OpenBotSidebarSectionProps) {
           </Menu>
         ) : null}
         {snapshot.status === "ready" ? (
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            aria-label={gt`New OpenBot agent`}
-            onClick={() => {
-              bridge?.openNewAgent();
-              goOpenBot({ view: "new-agent" });
-            }}
-          >
-            <Plus className="size-3.5" />
-          </Button>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`New in OpenBot`}
+                />
+              }
+            >
+              <Plus className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => goOpenBot({ view: "new-agent" })}>
+                <BotIcon />
+                <T>New agent</T>
+              </MenuItem>
+              {snapshot.capabilities?.channels ? (
+                <MenuItem onClick={() => goOpenBot({ view: "new-channel" })}>
+                  <Hash />
+                  <T>New channel</T>
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
         ) : null}
       </div>
 

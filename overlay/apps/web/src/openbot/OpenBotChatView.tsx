@@ -5,10 +5,12 @@ import {
   ChevronRightIcon,
   ClockIcon,
   PlayIcon,
+  RotateCcwIcon,
   XCircleIcon,
   XIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { ScrollToEndButton } from "../components/chat/TimelineOverlays";
 import { Button } from "../components/ui/button";
@@ -20,13 +22,16 @@ import { formatShortTimestamp } from "../timestampFormat";
 import { OpenBotAvatar } from "./OpenBotAvatar";
 import { OpenBotComposer } from "./OpenBotComposer";
 import { OpenBotAssistantMessage, OpenBotUserMessage } from "./OpenBotMessage";
+import { showOpenBotError } from "./OpenBotPanel";
 import { OpenBotQuestionCard } from "./OpenBotQuestionCard";
+import { OpenBotApprovalCard, OpenBotQueueStrip, OpenBotTakeoverCard } from "./OpenBotRequests";
 import {
   buildOpenBotTimeline,
   type OpenBotTimelineItem,
   type RoutineRunStatus,
 } from "./openbotTimeline";
-import type { OpenBotBridge, OpenBotSnapshot } from "./openbot-api.types";
+import { useOpenBotData } from "./useOpenBotData";
+import type { OpenBotBridge, OpenBotChatMessage, OpenBotSnapshot } from "./openbot-api.types";
 
 /** How far from the end still counts as reading the newest message. */
 const AT_END_PX = 48;
@@ -35,6 +40,8 @@ interface OpenBotChatViewProps {
   readonly bridge: OpenBotBridge | null;
   readonly snapshot: OpenBotSnapshot;
   readonly mode: "agent" | "channel";
+  /** The message a search result or a pin points to. */
+  readonly messageId: string | null;
 }
 
 function useMarkerTime(): (value: string) => string {
@@ -138,6 +145,7 @@ function Conversation({
   bridge,
   snapshot,
   mode,
+  messageId,
   conversationKey,
 }: OpenBotChatViewProps & { readonly conversationKey: string }) {
   const gt = useGT();
@@ -162,13 +170,72 @@ function Conversation({
   const working =
     (running || (channelInfo?.activeTasks ?? 0) > 0 || (sending && mode === "agent")) &&
     !(last && last.author !== "user" && last.status === "streaming");
-  const prompts = chat
-    ? snapshot.pendingPrompts.filter(
-        (prompt) =>
-          prompt.agentId === chat.agentId &&
-          (chat.threadId === null || prompt.threadId === chat.threadId),
-      )
-    : [];
+  const inThisChat = (request: { readonly agentId: string; readonly threadId: string }) =>
+    chat !== null &&
+    request.agentId === chat.agentId &&
+    (chat.threadId === null || request.threadId === chat.threadId);
+  const prompts = snapshot.pendingPrompts.filter(inThisChat);
+  const approvals = snapshot.pendingApprovals.filter(inThisChat);
+  const takeovers = snapshot.pendingTakeovers.filter(inThisChat);
+  const waiting = prompts.length + approvals.length + takeovers.length > 0;
+
+  const { capabilities, changes } = snapshot;
+  const pins = useOpenBotData(
+    chat && bridge && capabilities?.pins ? chat.agentId : null,
+    changes.pins,
+    () => bridge?.features.listPins(chat?.agentId ?? "") ?? Promise.resolve([]),
+  );
+  const pinned = new Set(pins.data?.map((pin) => pin.messageId));
+  const togglePin = async (message: OpenBotChatMessage) => {
+    if (!bridge || !chat) return;
+    try {
+      const next = !pinned.has(message.id);
+      await bridge.features.setPinned(chat.agentId, chat.taskId, message.id, next);
+      pins.reload();
+    } catch (cause) {
+      showOpenBotError(gt`Could not change the pin`, cause);
+    }
+  };
+  const navigate = useNavigate();
+  const branch = async (message: OpenBotChatMessage) => {
+    if (!bridge || !chat) return;
+    try {
+      const task = await bridge.features.branchThread(chat.agentId, chat.taskId, message.id);
+      void navigate({ to: "/openbot", search: { kind: "agent", id: chat.agentId, task } });
+    } catch (cause) {
+      showOpenBotError(gt`Could not start a thread from here`, cause);
+    }
+  };
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    if (!bridge || !chat?.failedTurnId || retrying) return;
+    setRetrying(true);
+    try {
+      await bridge.features.retryTurn(chat.agentId, chat.failedTurnId);
+    } catch (cause) {
+      showOpenBotError(gt`Could not try again`, cause);
+    }
+    setRetrying(false);
+  };
+
+  const messageCount = messages.length;
+  const jumpedToRef = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM to the linked message once it is rendered
+  useEffect(() => {
+    if (messageCount === 0 || messageId === null || jumpedToRef.current === messageId) return;
+    const target = scrollRef.current?.querySelector(
+      `[data-openbot-message="${CSS.escape(messageId)}"]`,
+    );
+    if (!target) return;
+    jumpedToRef.current = messageId;
+    atEndRef.current = false;
+    setAtEnd(false);
+    target.scrollIntoView({ block: "center" });
+    target.animate([{ backgroundColor: "var(--accent)" }, { backgroundColor: "transparent" }], {
+      duration: 1_600,
+      easing: "ease-out",
+    });
+  }, [messageId, messageCount]);
 
   const scrollToEnd = () => {
     const element = scrollRef.current;
@@ -195,6 +262,11 @@ function Conversation({
   };
   const [contentRef] = useState(() => watchContent);
 
+  const messageActions = {
+    pinned,
+    onPin: chat && capabilities?.pins ? togglePin : null,
+    onBranch: chat && capabilities?.threadBranches ? branch : null,
+  };
   const name = agent?.name ?? channelInfo?.name ?? "OpenBot";
 
   return (
@@ -251,11 +323,17 @@ function Conversation({
                   );
                 case "message":
                   return item.message.author === "user" ? (
-                    <OpenBotUserMessage key={item.key} message={item.message} bridge={bridge} />
+                    <OpenBotUserMessage
+                      key={item.key}
+                      message={item.message}
+                      bridge={bridge}
+                      actions={messageActions}
+                    />
                   ) : (
                     <OpenBotAssistantMessage
                       key={item.key}
                       message={item.message}
+                      actions={messageActions}
                       bridge={bridge}
                       authorAgent={
                         snapshot.agents.find((entry) => entry.id === item.message.authorAgentId) ??
@@ -266,7 +344,7 @@ function Conversation({
               }
             })}
 
-            {working && prompts.length === 0 ? (
+            {working && !waiting ? (
               <div
                 role="status"
                 className="flex items-center gap-2 px-1 pb-4 text-sm text-muted-foreground"
@@ -276,6 +354,39 @@ function Conversation({
               </div>
             ) : null}
 
+            {chat?.failedTurnId && capabilities?.retry && !working ? (
+              <div className="px-1 pb-4">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={retrying}
+                  onClick={() => void retry()}
+                >
+                  <RotateCcwIcon />
+                  <T>Try again</T>
+                </Button>
+              </div>
+            ) : null}
+
+            {bridge
+              ? approvals.map((approval) => (
+                  <OpenBotApprovalCard
+                    key={String(approval.requestId)}
+                    bridge={bridge}
+                    approval={approval}
+                  />
+                ))
+              : null}
+            {bridge
+              ? takeovers.map((takeover) => (
+                  <OpenBotTakeoverCard
+                    key={String(takeover.requestId)}
+                    bridge={bridge}
+                    takeover={takeover}
+                  />
+                ))
+              : null}
             {prompts.map((prompt) => (
               <OpenBotQuestionCard
                 key={String(prompt.requestId)}
@@ -324,6 +435,14 @@ function Conversation({
             )}
           </div>
         ) : null}
+        {bridge && chat && chat.taskId === null && !chat.draftThread ? (
+          <OpenBotQueueStrip
+            bridge={bridge}
+            agentId={chat.agentId}
+            turnId={chat.activeTurnId}
+            version={`${changes.queue}:${sending}`}
+          />
+        ) : null}
         <OpenBotComposer
           bridge={bridge}
           conversationKey={conversationKey}
@@ -331,7 +450,8 @@ function Conversation({
           agent={agent}
           models={snapshot.models}
           placeholder={mode === "channel" ? gt`Message #${{ name }}` : gt`Message ${{ name }}`}
-          takesImages={chat ? chat.takesImages : true}
+          takesFiles={chat ? chat.takesFiles : true}
+          dictation={capabilities?.dictation ?? false}
           sending={sending}
           running={running}
           onSend={scrollToEnd}

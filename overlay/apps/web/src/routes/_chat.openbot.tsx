@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { SidebarInset } from "../components/ui/sidebar";
-import { OpenBotWorkspaceView, type OpenBotWorkspaceSearch } from "../openbot/OpenBotWorkspaceView";
+import {
+  OPENBOT_TABS,
+  OpenBotWorkspaceView,
+  type OpenBotWorkspaceSearch,
+} from "../openbot/OpenBotWorkspaceView";
 
 const bounded = (value: unknown): string | undefined => {
   const text = typeof value === "number" ? String(value) : value;
@@ -17,13 +21,21 @@ export const openbotSearchFromUrl = (raw: Record<string, unknown>): OpenBotWorks
     raw.view === "sign-in" ||
     raw.view === "settings" ||
     raw.view === "new-agent" ||
-    raw.view === "agent-settings"
+    raw.view === "new-channel" ||
+    raw.view === "agent-settings" ||
+    raw.view === "dashboard" ||
+    raw.view === "email" ||
+    raw.view === "marketplace"
       ? raw.view
       : undefined;
+  const tab = OPENBOT_TABS.find((entry) => entry !== "chat" && entry === raw.tab);
+  const message = bounded(raw.message);
   return {
     ...(kind ? { kind } : {}),
     ...(id ? { id } : {}),
     ...(task ? { task } : {}),
+    ...(tab ? { tab } : {}),
+    ...(message ? { message } : {}),
     ...(view ? { view } : {}),
   };
 };

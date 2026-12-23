@@ -1,13 +1,95 @@
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { Hash } from "lucide-react";
-import { useGT } from "gt-react";
-import { useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 
-import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../components/ui/preview-card";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { cn } from "../lib/utils";
 import { OpenBotAvatar } from "./OpenBotAvatar";
 import type { OpenBotFolderSummary } from "./openbot-api.types";
-import { itemKey, itemName, itemUnread, type SidebarItem } from "./sidebarItems";
+import {
+  itemKey,
+  itemName,
+  itemTime,
+  itemUnread,
+  stripPreviewMarkdown,
+  type SidebarItem,
+} from "./sidebarItems";
 import { folderBotWidth, type FolderLayout, folderWidth, TILE_GAP } from "./tileRows";
+
+const CARD_GAP = 8;
+
+/** What a tile leaves out: who it is and what it said last. */
+function TileCard({ item }: { readonly item: SidebarItem }) {
+  const gt = useGT();
+  const m = useMessages();
+  const nowMinute = useNowMinute();
+  const updatedAt = itemTime(item);
+  const time = Number.isNaN(Date.parse(updatedAt))
+    ? ""
+    : formatCompactRelativeTime(updatedAt, m, Date.parse(`${nowMinute}:00.000Z`));
+  const agent = item.kind === "agent" ? item.agent : null;
+  const working =
+    item.kind === "agent" ? item.agent.status === "working" : item.channel.activeTasks > 0;
+  const text = working
+    ? gt`Working…`
+    : stripPreviewMarkdown(item.kind === "agent" ? item.agent.preview : item.channel.preview);
+  return (
+    <div className="flex flex-col gap-2 p-3">
+      <div className="flex items-center gap-2.5">
+        {agent ? (
+          <OpenBotAvatar agent={agent} size={32} showStatusBadge={false} />
+        ) : (
+          <Hash className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{itemName(item)}</span>
+          {agent?.title ? (
+            <span className="block truncate text-xs text-muted-foreground">{agent.title}</span>
+          ) : null}
+        </span>
+        <span className="shrink-0 self-start text-xs text-muted-foreground tabular-nums">
+          {time}
+        </span>
+      </div>
+      {text ? (
+        <p className="line-clamp-3 text-xs wrap-anywhere text-muted-foreground">{text}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Shows the card beside the sidebar, where it covers no other tile. */
+function HoverCard({
+  item,
+  render,
+  children,
+}: {
+  readonly item: SidebarItem;
+  readonly render: ReactElement;
+  readonly children: ReactNode;
+}) {
+  const triggerRef = useRef<HTMLAnchorElement>(null);
+  const [offset, setOffset] = useState(CARD_GAP);
+  const measure = () => {
+    const tile = triggerRef.current;
+    const sidebar = tile?.closest('[data-slot="sidebar-inner"], [data-slot="sidebar"]');
+    if (!tile || !sidebar) return;
+    const edge = sidebar.getBoundingClientRect().right - tile.getBoundingClientRect().right;
+    setOffset(Math.max(0, edge) + CARD_GAP);
+  };
+  return (
+    <PreviewCard onOpenChange={(open) => open && measure()}>
+      <PreviewCardTrigger ref={triggerRef} delay={350} closeDelay={80} render={render}>
+        {children}
+      </PreviewCardTrigger>
+      <PreviewCardPopup side="right" align="start" sideOffset={offset} className="w-64">
+        <TileCard item={item} />
+      </PreviewCardPopup>
+    </PreviewCard>
+  );
+}
 
 /** One agent or channel as an icon, like a pinned tab in Arc. */
 export function OpenBotTile({
@@ -28,7 +110,8 @@ export function OpenBotTile({
   const unread = itemUnread(item);
   const count = Math.min(unread, 99);
   return (
-    <SharedTooltipTrigger
+    <HoverCard
+      item={item}
       render={
         <button
           type="button"
@@ -40,7 +123,6 @@ export function OpenBotTile({
           style={{ flexBasis: `calc((100% - ${(perRow - 1) * TILE_GAP}px) / ${perRow} - 0.5px)` }}
         />
       }
-      label={name}
     >
       <span
         className={cn(
@@ -71,7 +153,7 @@ export function OpenBotTile({
           {name}
         </span>
       ) : null}
-    </SharedTooltipTrigger>
+    </HoverCard>
   );
 }
 
@@ -119,8 +201,9 @@ export function OpenBotTileFolder({
           const unread = itemUnread(item);
           const count = Math.min(unread, 99);
           return (
-            <SharedTooltipTrigger
+            <HoverCard
               key={key}
+              item={item}
               render={
                 <button
                   type="button"
@@ -138,7 +221,6 @@ export function OpenBotTileFolder({
                   )}
                 />
               }
-              label={name}
             >
               {item.kind === "agent" ? (
                 <OpenBotAvatar agent={item.agent} size={layout === "strip" ? 24 : 28} />
@@ -150,7 +232,7 @@ export function OpenBotTileFolder({
                   {count}
                 </span>
               ) : null}
-            </SharedTooltipTrigger>
+            </HoverCard>
           );
         })}
       </div>

@@ -14,6 +14,12 @@ import { loadOpenBotEmbed } from "./loadOpenBotEmbed";
 
 const OPENBOT_API_PROXY = "http://127.0.0.1:28425";
 
+/** The connector on this computer, at the address the embed uses too. */
+export function openBotConnectorUrl(): string {
+  ensureOpenBotApiGlobal();
+  return (globalThis as { __T3_OPENBOT_API_URL__?: string }).__T3_OPENBOT_API_URL__!;
+}
+
 function ensureOpenBotApiGlobal(): void {
   (globalThis as { __T3_OPENBOT_API_URL__?: string }).__T3_OPENBOT_API_URL__ ??= OPENBOT_API_PROXY;
 }
@@ -54,6 +60,21 @@ const LOADING_SNAPSHOT: OpenBotSnapshot = {
   activeChat: null,
   activeChannel: null,
   pendingPrompts: [],
+  pendingApprovals: [],
+  pendingTakeovers: [],
+  capabilities: null,
+  changes: {
+    routines: 0,
+    memories: 0,
+    skills: 0,
+    files: 0,
+    browser: 0,
+    queue: 0,
+    pins: 0,
+    workflows: 0,
+    dashboard: 0,
+    email: 0,
+  },
   totalUnread: 0,
   activeView: { kind: "sign-in" },
 };
