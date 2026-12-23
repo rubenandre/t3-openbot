@@ -69,7 +69,7 @@ This project puts the bots in the T3 Code sidebar, right above the threads. The 
 
 - **Routines.** Give a bot a job for every hour, day or week.
 - **Memory.** Search what it remembers, newest first, and fix or delete it.
-- **Skills.** Switch them on and off.
+- **Skills.** Search them, see which need attention, and switch them on and off.
 - **Files.** Everything it made or received.
 - **Browser.** Watch the page it's working on.
 

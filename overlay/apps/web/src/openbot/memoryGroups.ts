@@ -1,3 +1,4 @@
+import { matchesSearch } from "./matchesSearch";
 import type { OpenBotMemory } from "./openbot-api.types";
 
 export type MemoryAge = "today" | "yesterday" | "week" | "month" | "older";
@@ -8,18 +9,16 @@ export interface MemoryGroup {
   readonly items: readonly OpenBotMemory[];
 }
 
-/** Every word has to appear, in any order. */
 export function filterMemories(
   memories: readonly OpenBotMemory[],
   source: MemorySource,
   search: string,
 ): readonly OpenBotMemory[] {
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  return memories.filter((memory) => {
-    if (source !== "all" && memory.automatic !== (source === "learned")) return false;
-    const text = memory.text.toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
+  return memories.filter(
+    (memory) =>
+      (source === "all" || memory.automatic === (source === "learned")) &&
+      matchesSearch(memory.text, search),
+  );
 }
 
 /** Splits memories, newest first, by how many calendar days ago they last changed. */
